@@ -277,6 +277,7 @@ export class ComplianceOrchestrator {
         await this.verifyReadinessBeforeLock(run, repo, nc, input.currentPdfSha256);
         run = this.opts.db.transitionComplianceRunStatus({ runId: run.runId, nextStatus: 'APPROVED' });
         run = this.opts.db.transitionComplianceRunStatus({ runId: run.runId, nextStatus: 'TESTED' });
+        this.emitProgress(run, 'COMPLETED', 'Conformidade confirmada sem necessidade de alterações.');
         return { run, patchFilePath: null, prUrl: null, mavenResult: null };
       }
 

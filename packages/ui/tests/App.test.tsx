@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App.js';
@@ -562,5 +562,61 @@ describe('App Shell & Typed IPC Client', () => {
     expect(byokButton).toHaveAttribute('title', expect.stringContaining('111.616'));
     expect(byokButton).toHaveAttribute('title', expect.stringContaining('128.000'));
     expect(byokButton).toHaveAttribute('title', expect.stringContaining('240/300'));
+  });
+
+  it('UI-09: clears a FAILED progress banner when invoking a subsequent action or dismissing it', async () => {
+    const user = userEvent.setup();
+    const progressHolder: { listener: ((event: import('@ntc/core').RunProgressEvent) => void) | null } = {
+      listener: null,
+    };
+    const syncSvrs = vi.fn(async () => []);
+
+    const api = makeMockApi({
+      syncSvrs,
+      onRunProgress: vi.fn((listener) => {
+        progressHolder.listener = listener;
+        return () => {
+          progressHolder.listener = null;
+        };
+      }),
+    });
+
+    render(<App api={api} />);
+    await screen.findByRole('heading', { name: /Notas Técnicas/i });
+
+    act(() => {
+      progressHolder.listener?.({
+        runId: 'run-fail-banner-1',
+        dfe: 'NFe',
+        ntId: 'NFe:2026.001:1.00',
+        step: 'FAILED',
+        status: 'FAILED',
+        message: 'Falha ao validar XSD',
+        timestamp: '2026-12-01T10:45:00.000Z',
+      });
+    });
+
+    expect(await screen.findByText(/Falha ao validar XSD/i)).toBeInTheDocument();
+
+    // Invoking a subsequent action clears the previous failure banner
+    await user.click(screen.getByRole('button', { name: /Sincronizar SVRS/i }));
+    expect(syncSvrs).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Falha ao validar XSD/i)).not.toBeInTheDocument();
+
+    // Re-emit error and verify manual dismiss button also clears it
+    act(() => {
+      progressHolder.listener?.({
+        runId: 'run-fail-banner-2',
+        dfe: 'NFe',
+        ntId: 'NFe:2026.001:1.00',
+        step: 'FAILED',
+        status: 'FAILED',
+        message: 'Erro temporário de rede',
+        timestamp: '2026-12-01T10:46:00.000Z',
+      });
+    });
+    expect(await screen.findByText(/Erro temporário de rede/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Fechar aviso/i }));
+    expect(screen.queryByText(/Erro temporário de rede/i)).not.toBeInTheDocument();
   });
 });

@@ -311,6 +311,31 @@ async function resolveManualOfflineArtifacts(
   return { pdf, pdfPath, xsdDir };
 }
 
+async function resolveCachedXsdDirForNt(
+  dataDir: string,
+  dfe: ComplianceRun['dfe'],
+  ntNumber: string,
+  ntVersion: string,
+): Promise<string | undefined> {
+  const safeKey = `${ntNumber}_${ntVersion}`.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.\.+/g, '_');
+  const svrsDfeRoot = path.join(dataDir, 'cache', 'svrs', dfe);
+  if (!existsSync(svrsDfeRoot)) {
+    return undefined;
+  }
+  const candidates = [path.join('manual', safeKey, 'xsd'), path.join(safeKey, 'xsd')];
+  for (const relCandidate of candidates) {
+    try {
+      const resolved = await resolveContainedNoSymlinkPath(svrsDfeRoot, relCandidate);
+      if (existsSync(resolved)) {
+        return resolved;
+      }
+    } catch {
+      // Ignore missing or invalid cache candidate
+    }
+  }
+  return undefined;
+}
+
 function createGateHooks(
   deps: DesktopIpcControllerDeps,
   runId: string,
@@ -508,15 +533,30 @@ export function createDesktopIpcController(deps: DesktopIpcControllerDeps): {
       }
       const absPath = await resolveContainedNoSymlinkPath(path.join(deps.dataDir, 'ncs'), run.ncJsonPath);
       const nc = await loadNcDocument(absPath);
-      return NcLoadedViewSchema.parse({ run, nc, markdown: renderNcMarkdown(nc) });
+      const cachedXsdDir = await resolveCachedXsdDirForNt(
+        deps.dataDir,
+        run.dfe,
+        nc.nt_ref.nt_number,
+        nc.nt_ref.nt_version,
+      );
+      return NcLoadedViewSchema.parse({
+        run,
+        nc,
+        markdown: renderNcMarkdown(nc),
+        ...(cachedXsdDir ? { xsdDir: cachedXsdDir } : {}),
+      });
     },
     [IPC_CHANNELS.SAVE_NC]: async (raw) => {
-      const { runId, nc } = SaveNcRequestSchema.parse(raw);
+      const { runId, nc, createNewDraftIfNotDraft } = SaveNcRequestSchema.parse(raw);
       const run = deps.db.getComplianceRun(runId);
       if (!run) {
         throw new Error(`Execução '${runId}' não encontrada`);
       }
-      if (run.status === 'FAILED' || run.status === 'PR_OPENED') {
+      if (run.status === 'APPROVED') {
+        throw new Error(`Execução '${runId}' está em andamento ('APPROVED') e não pode ser editada`);
+      }
+      const isNonDraft = run.status !== 'DRAFT';
+      if (isNonDraft && !createNewDraftIfNotDraft) {
         throw new Error(`Execução '${runId}' em estado terminal '${run.status}' não pode ser editada`);
       }
       const ncNtId = `${nc.nt_ref.dfe}:${nc.nt_ref.nt_number}:${nc.nt_ref.nt_version}`;
@@ -528,8 +568,30 @@ export function createDesktopIpcController(deps: DesktopIpcControllerDeps): {
       }
       const saved = await saveNcDocument(path.join(deps.dataDir, 'ncs', run.dfe), nc);
       const relNc = path.relative(path.join(deps.dataDir, 'ncs'), saved.jsonPath).replace(/\\/g, '/');
-      const updatedRun = deps.db.updateComplianceRunProgress({ runId, ncJsonPath: relNc });
-      return NcLoadedViewSchema.parse({ run: updatedRun, nc: saved.nc, markdown: renderNcMarkdown(saved.nc) });
+      const resultRun = isNonDraft
+        ? deps.db.createComplianceRun({
+            runId: `run-${crypto.randomUUID()}`,
+            dfe: run.dfe,
+            ntId: run.ntId,
+            operatorName: run.operatorName,
+            provider: run.provider,
+            modelId: run.modelId,
+            baseCommitSha: run.baseCommitSha,
+            ncJsonPath: relNc,
+          })
+        : deps.db.updateComplianceRunProgress({ runId, ncJsonPath: relNc });
+      const cachedXsdDir = await resolveCachedXsdDirForNt(
+        deps.dataDir,
+        resultRun.dfe,
+        saved.nc.nt_ref.nt_number,
+        saved.nc.nt_ref.nt_version,
+      );
+      return NcLoadedViewSchema.parse({
+        run: resultRun,
+        nc: saved.nc,
+        markdown: renderNcMarkdown(saved.nc),
+        ...(cachedXsdDir ? { xsdDir: cachedXsdDir } : {}),
+      });
     },
     [IPC_CHANNELS.APPLY_NC]: async (raw) => {
       const req = ApplyNcRequestSchema.parse(raw);

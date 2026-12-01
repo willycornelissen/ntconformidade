@@ -142,6 +142,7 @@ export const GetNcRequestSchema = z.object({
 export const SaveNcRequestSchema = z.object({
   runId: z.string().min(1),
   nc: NcDocumentSchema,
+  createNewDraftIfNotDraft: z.boolean().optional(),
 });
 
 export const ApplyNcRequestSchema = z.object({
@@ -227,6 +228,7 @@ export interface NcLoadedView {
   readonly run: ComplianceRun;
   readonly nc: NcDocument;
   readonly markdown: string;
+  readonly xsdDir?: string;
 }
 
 export interface PendingApprovalGate {
@@ -261,6 +263,7 @@ export const NcLoadedViewSchema = z.object({
   run: ComplianceRunSchema,
   nc: NcDocumentSchema,
   markdown: z.string(),
+  xsdDir: z.string().optional(),
 });
 
 export const PendingApprovalGateSchema = z.object({
@@ -344,7 +347,11 @@ export interface NtcDesktopApi {
     readonly xsdDir: string;
   }>;
   getNc(request: { readonly runId: string }): Promise<NcLoadedView>;
-  saveNc(request: { readonly runId: string; readonly nc: NcDocument }): Promise<NcLoadedView>;
+  saveNc(request: {
+    readonly runId: string;
+    readonly nc: NcDocument;
+    readonly createNewDraftIfNotDraft?: boolean;
+  }): Promise<NcLoadedView>;
   applyNc(request: ApplyNcRequest): Promise<ApplyNcOutcome>;
   getPendingGate(request: { readonly runId: string }): Promise<PendingApprovalGate | null>;
   confirmPreBuildDiff(request: {

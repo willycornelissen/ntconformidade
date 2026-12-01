@@ -18,6 +18,7 @@ export interface LayoutProps {
   readonly onSelectTab: (tab: NavTabId) => void;
   readonly onGoHome?: () => void;
   readonly latestProgress: RunProgressEvent | null;
+  readonly onDismissProgress?: () => void;
   readonly byokTokenSummary?: ByokTokenAvailability | null;
   readonly children: ReactNode;
 }
@@ -27,6 +28,7 @@ export function Layout({
   onSelectTab,
   onGoHome,
   latestProgress,
+  onDismissProgress,
   byokTokenSummary,
   children,
 }: LayoutProps) {
@@ -70,7 +72,7 @@ export function Layout({
         </nav>
       </header>
       <main className="main-content">
-        <RunProgressBanner event={latestProgress} />
+        <RunProgressBanner event={latestProgress} onDismiss={onDismissProgress} />
         {children}
       </main>
     </div>

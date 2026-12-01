@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -843,6 +843,80 @@ function buildMinimalValidPdf(text: string): Buffer {
         giteaUrl: 'http://insecure.local/repo',
       }),
     ).rejects.toThrow();
+
+    db.close();
+  });
+
+  it('IPC-10: resolves cached xsdDir in getNc and creates a new DRAFT run when saveNc forks a FAILED run', async () => {
+    const dir = createTempDir();
+    const db = openDatabase(path.join(dir, 'ntc.db'));
+    db.seedDefaultRepos([SAMPLE_REPO]);
+    db.upsertNtCatalogEntries([SAMPLE_NT]);
+
+    const { saveNcDocument } = await import('@ntc/core');
+    const saved = await saveNcDocument(path.join(dir, 'ncs', 'NFe'), SAMPLE_NC);
+    const cachedXsdDir = path.join(dir, 'cache', 'svrs', 'NFe', '2025.002_1.30', 'xsd');
+    mkdirSync(cachedXsdDir, { recursive: true });
+    writeFileSync(path.join(cachedXsdDir, 'nfe.xsd'), '<xs:schema/>', 'utf8');
+
+    db.createComplianceRun({
+      runId: 'run-failed-1',
+      dfe: 'NFe',
+      ntId: SAMPLE_NT.id,
+      operatorName: 'Op',
+      provider: 'gemini',
+      modelId: 'gemini-2.5-pro',
+      baseCommitSha: '1'.repeat(40),
+      ncJsonPath: 'NFe/NC-2025.002-v1.30.json',
+    });
+    db.transitionComplianceRunStatus({
+      runId: 'run-failed-1',
+      nextStatus: 'FAILED',
+      failedStep: 'MAVEN_TEST',
+      errorMessage: 'Falha no Maven',
+    });
+
+    const controller = createDesktopIpcController({
+      db,
+      secretStore: new SafeStorageSecretStore({
+        vaultFilePath: path.join(dir, 'secrets.enc.json'),
+        backend: {
+          isEncryptionAvailable: () => true,
+          encryptString: (v) => Buffer.from(v, 'utf8'),
+          decryptString: (b) => b.toString('utf8'),
+        },
+      }),
+      dataDir: dir,
+      oracleJarPath: '/opt/xsd-oracle.jar',
+      allowedSenderOrigins: ['file:///app/'],
+      emitProgress: () => undefined,
+    });
+    const trusted: IpcMainEventLike = { senderFrame: { url: 'file:///app/index.html' } };
+
+    const loaded = (await controller.dispatch(IPC_CHANNELS.GET_NC, trusted, {
+      runId: 'run-failed-1',
+    })) as { run: { status: string }; xsdDir?: string };
+    expect(loaded.run.status).toBe('FAILED');
+    expect(loaded.xsdDir).toBe(cachedXsdDir);
+
+    await expect(
+      controller.dispatch(IPC_CHANNELS.SAVE_NC, trusted, {
+        runId: 'run-failed-1',
+        nc: saved.nc,
+      }),
+    ).rejects.toThrow(/estado terminal 'FAILED'/i);
+
+    const forked = (await controller.dispatch(IPC_CHANNELS.SAVE_NC, trusted, {
+      runId: 'run-failed-1',
+      nc: saved.nc,
+      createNewDraftIfNotDraft: true,
+    })) as { run: { runId: string; status: string; ncJsonPath: string }; xsdDir?: string };
+
+    expect(forked.run.runId).not.toBe('run-failed-1');
+    expect(forked.run.status).toBe('DRAFT');
+    expect(forked.run.ncJsonPath).toBe('NFe/NC-2025.002-v1.30.json');
+    expect(forked.xsdDir).toBe(cachedXsdDir);
+    expect(db.getComplianceRun('run-failed-1')?.status).toBe('FAILED');
 
     db.close();
   });

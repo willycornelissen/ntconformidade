@@ -348,5 +348,8 @@ describe('DashboardNts (CUJ 1)', () => {
     await user.click(reviewButtons[0]!);
     expect(onDraftReady).toHaveBeenCalledWith('run-latest-nc', '');
     expect(checkCompliance).not.toHaveBeenCalled();
+
+    const recheckBtn = screen.getByRole('button', { name: /^Reverificar$/i });
+    expect(recheckBtn).toBeInTheDocument();
   });
 });

@@ -294,7 +294,19 @@ function NtCatalogTable({
                 <td>{formatBrDate(entry.publishedDate)}</td>
                 <td>
                   {ncRun ? (
-                    <span className="badge badge-ok">Verificada</span>
+                    <>
+                      <span className="badge badge-ok">Verificada</span>
+                      {ncRun.status === 'FAILED' && (
+                        <span className="badge badge-danger" style={{ marginLeft: '0.35rem' }}>
+                          Falhou ({ncRun.failedStep ?? 'FAILED'})
+                        </span>
+                      )}
+                      {ncRun.status === 'PR_OPENED' && (
+                        <span className="badge badge-ok" style={{ marginLeft: '0.35rem' }}>
+                          PR aberto
+                        </span>
+                      )}
+                    </>
                   ) : (
                     <span className={sourceStatusBadgeClass(entry.sourceStatus)}>
                       {formatSourceStatusLabel(entry.sourceStatus)}
@@ -303,14 +315,26 @@ function NtCatalogTable({
                 </td>
                 <td>
                   {ncRun ? (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={() => onReviewNc(entry, ncRun)}
-                    >
-                      Revisar NC
-                    </button>
+                    <div className="toolbar" style={{ gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={() => onReviewNc(entry, ncRun)}
+                      >
+                        Revisar NC
+                      </button>
+                      {(ncRun.status === 'FAILED' || ncRun.status === 'PR_OPENED') && (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          onClick={() => onCheckCompliance(entry)}
+                        >
+                          Reverificar
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <button
                       type="button"

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
   ByokConfig,
+  ComplianceRun,
   NcDocument,
   NcItem,
   NcItemDecision,
@@ -14,6 +15,7 @@ export interface NcReviewProps {
   readonly xsdDir: string;
   readonly byokConfig: ByokConfig;
   readonly applyingRunId?: string | null;
+  readonly onRunUpdated?: (nextRunId: string) => void;
   readonly onStartApply?: (request: {
     readonly runId: string;
     readonly byokConfig: ByokConfig;
@@ -105,10 +107,12 @@ export function NcReview({
   xsdDir,
   byokConfig,
   applyingRunId,
+  onRunUpdated,
   onStartApply,
   onApplyStarted,
   onGoHome,
 }: NcReviewProps) {
+  const [run, setRun] = useState<ComplianceRun | null>(null);
   const [nc, setNc] = useState<NcDocument | null>(null);
   const [markdown, setMarkdown] = useState('');
   const [manualXsdDir, setManualXsdDir] = useState(xsdDir);
@@ -116,9 +120,18 @@ export function NcReview({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const isMountedRef = useRef(true);
+  const loadedRunIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     isMountedRef.current = true;
+    if (runId && loadedRunIdRef.current === runId) {
+      return () => {
+        isMountedRef.current = false;
+      };
+    }
+
+    loadedRunIdRef.current = null;
+    setRun(null);
     setNc(null);
     setMarkdown('');
     setStatusMessage(null);
@@ -136,8 +149,13 @@ export function NcReview({
       .getNc({ runId })
       .then((view) => {
         if (!cancelled && isMountedRef.current) {
+          loadedRunIdRef.current = view.run.runId;
+          setRun(view.run);
           setNc(view.nc);
           setMarkdown(view.markdown);
+          if (!xsdDir.trim() && view.xsdDir) {
+            setManualXsdDir(view.xsdDir);
+          }
         }
       })
       .catch((err: unknown) => {
@@ -174,8 +192,11 @@ export function NcReview({
     );
   }
 
-  const isApplying = applyingRunId === runId;
-  const controlsDisabled = busy || isApplying;
+  const effectiveRunId = run?.runId ?? runId;
+  const isApplying = applyingRunId === effectiveRunId;
+  const isRunInProgress = run?.status === 'APPROVED';
+  const controlsDisabled = busy || isApplying || isRunInProgress;
+  const shouldForkDraft = run !== null && run.status !== 'DRAFT' && run.status !== 'APPROVED';
   const hasActiveBlocker = nc.items.some(
     (item) => item.category === 'SHARED_XML_PARSER_BLOCKER' && item.decision !== 'SKIP',
   );
@@ -226,18 +247,34 @@ export function NcReview({
   }
 
   async function handleSave(): Promise<void> {
-    if (!nc || !runId || controlsDisabled) {
+    if (!nc || !effectiveRunId || controlsDisabled) {
       return;
     }
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
     try {
-      const saved = await api.saveNc({ runId, nc });
+      const saved = await api.saveNc({
+        runId: effectiveRunId,
+        nc,
+        ...(shouldForkDraft ? { createNewDraftIfNotDraft: true } : {}),
+      });
       if (isMountedRef.current) {
+        loadedRunIdRef.current = saved.run.runId;
+        setRun(saved.run);
         setNc(saved.nc);
         setMarkdown(saved.markdown);
-        setStatusMessage('NC salva em formato JSON e preview Markdown atualizado.');
+        if (!manualXsdDir.trim() && saved.xsdDir) {
+          setManualXsdDir(saved.xsdDir);
+        }
+        if (saved.run.runId !== effectiveRunId) {
+          onRunUpdated?.(saved.run.runId);
+          setStatusMessage(
+            `Nova execução em rascunho (${saved.run.runId}) criada com a NC revisada.`,
+          );
+        } else {
+          setStatusMessage('NC salva em formato JSON e preview Markdown atualizado.');
+        }
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
@@ -251,20 +288,34 @@ export function NcReview({
   }
 
   async function handleApply(): Promise<void> {
-    if (!nc || !runId || !canApply) {
+    if (!nc || !effectiveRunId || !canApply) {
       return;
     }
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
     try {
-      await api.saveNc({ runId, nc });
-      const resolvedXsd = trimmedXsdDir || 'N/A';
+      const saved = await api.saveNc({
+        runId: effectiveRunId,
+        nc,
+        ...(shouldForkDraft ? { createNewDraftIfNotDraft: true } : {}),
+      });
+      const targetRunId = saved.run.runId;
+      if (isMountedRef.current) {
+        loadedRunIdRef.current = targetRunId;
+        setRun(saved.run);
+        setNc(saved.nc);
+        setMarkdown(saved.markdown);
+        if (targetRunId !== effectiveRunId) {
+          onRunUpdated?.(targetRunId);
+        }
+      }
+      const resolvedXsd = trimmedXsdDir || saved.xsdDir || 'N/A';
       if (onStartApply) {
-        onStartApply({ runId, byokConfig, xsdDir: resolvedXsd });
+        onStartApply({ runId: targetRunId, byokConfig, xsdDir: resolvedXsd });
       } else {
-        onApplyStarted?.(runId);
-        await api.applyNc({ runId, byokConfig, xsdDir: resolvedXsd });
+        onApplyStarted?.(targetRunId);
+        await api.applyNc({ runId: targetRunId, byokConfig, xsdDir: resolvedXsd });
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
@@ -301,6 +352,36 @@ export function NcReview({
         <p className="alert alert-danger" role="alert">
           {errorMessage}
         </p>
+      )}
+
+      {run?.status === 'FAILED' && (
+        <div className="alert alert-warn" role="status">
+          <strong>Execução anterior ({run.runId}) falhou</strong>
+          {run.failedStep ? ` em ${run.failedStep}` : ''}
+          {run.errorMessage ? `: ${run.errorMessage}` : ''}. Ao salvar ou aplicar a NC revisada,
+          será criada uma nova execução em rascunho.
+        </div>
+      )}
+
+      {run?.status === 'PR_OPENED' && (
+        <div className="alert alert-ok" role="status">
+          Execução ({run.runId}) já concluiu com Pull Request aberto
+          {run.prUrl ? ` (${run.prUrl})` : ''}. Ao salvar ou aplicar alterações, será criada uma
+          nova execução em rascunho.
+        </div>
+      )}
+
+      {run?.status === 'TESTED' && (
+        <div className="alert alert-ok" role="status">
+          Execução ({run.runId}) já foi testada. Ao salvar ou aplicar alterações, será criada uma
+          nova execução em rascunho.
+        </div>
+      )}
+
+      {run?.status === 'APPROVED' && (
+        <div className="alert alert-warn" role="status">
+          Execução ({run.runId}) está em andamento (APPROVED).
+        </div>
       )}
 
       {hasActiveBlocker && (

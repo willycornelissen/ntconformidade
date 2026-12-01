@@ -29,7 +29,7 @@ export const DEFAULT_BYOK_CONFIG: ByokConfig = {
 };
 
 export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
-  const api = useMemo(() => resolveDesktopApi(injectedApi), [injectedApi]);
+  const baseApi = useMemo(() => resolveDesktopApi(injectedApi), [injectedApi]);
   const [activeTab, setActiveTab] = useState<NavTabId>('dashboard');
   const [latestProgress, setLatestProgress] = useState<RunProgressEvent | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -42,6 +42,60 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
   const [applyOutcome, setApplyOutcome] = useState<ApplyNcOutcome | null>(null);
   const [homeResetKey, setHomeResetKey] = useState(0);
   const isMountedRef = useRef(true);
+  const applyingRunIdRef = useRef<string | null>(null);
+  const latestProgressRef = useRef<RunProgressEvent | null>(null);
+
+  applyingRunIdRef.current = applyingRunId;
+  latestProgressRef.current = latestProgress;
+
+  const clearIdleProgressBanner = useCallback((force = false) => {
+    if (
+      force ||
+      applyingRunIdRef.current === null ||
+      latestProgressRef.current?.status === 'FAILED'
+    ) {
+      setLatestProgress(null);
+    }
+  }, []);
+
+  const api = useMemo<NtcDesktopApi>(() => {
+    function withClear<TArgs extends readonly unknown[], TResult>(
+      fn: (...args: TArgs) => Promise<TResult>,
+      forceClear = false,
+    ): (...args: TArgs) => Promise<TResult> {
+      return (...args: TArgs) => {
+        clearIdleProgressBanner(forceClear);
+        return fn(...args);
+      };
+    }
+
+    return Object.freeze<NtcDesktopApi>({
+      syncSvrs: withClear((req) => baseApi.syncSvrs(req)),
+      listNts: (req) => baseApi.listNts(req),
+      importManualNt: withClear((req) => baseApi.importManualNt(req)),
+      listRepos: () => baseApi.listRepos(),
+      saveRepo: withClear((repo) => baseApi.saveRepo(repo)),
+      listRuns: (req) => baseApi.listRuns(req),
+      runDoctor: withClear((req) => baseApi.runDoctor(req)),
+      checkCompliance: withClear((req) => baseApi.checkCompliance(req), true),
+      getNc: (req) => baseApi.getNc(req),
+      saveNc: withClear((req) => baseApi.saveNc(req)),
+      applyNc: withClear((req) => baseApi.applyNc(req), true),
+      getPendingGate: (req) => baseApi.getPendingGate(req),
+      confirmPreBuildDiff: withClear((req) => baseApi.confirmPreBuildDiff(req)),
+      openPr: withClear((req) => baseApi.openPr(req)),
+      setSecret: withClear((req) => baseApi.setSecret(req)),
+      getSecretStatus: (req) => baseApi.getSecretStatus(req),
+      getByokConfig: () => baseApi.getByokConfig(),
+      saveByokConfig: withClear((cfg) => baseApi.saveByokConfig(cfg)),
+      startCopilotAuth: withClear(() => baseApi.startCopilotAuth()),
+      pollCopilotAuth: (req) => baseApi.pollCopilotAuth(req),
+      listCopilotModels: (req) => baseApi.listCopilotModels(req),
+      testCopilot: withClear((req) => baseApi.testCopilot(req)),
+      testGitea: withClear((req) => baseApi.testGitea(req)),
+      onRunProgress: (listener) => baseApi.onRunProgress(listener),
+    });
+  }, [baseApi, clearIdleProgressBanner]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -114,6 +168,13 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
     setSelectedXsdDir(xsdDir);
     setApplyError(null);
     setApplyOutcome(null);
+    if (
+      applyingRunIdRef.current === null ||
+      latestProgressRef.current?.runId !== runId ||
+      latestProgressRef.current?.status === 'FAILED'
+    ) {
+      setLatestProgress(null);
+    }
     setActiveTab('nc');
   }
 
@@ -126,6 +187,7 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
     setApplyingRunId(request.runId);
     setApplyError(null);
     setApplyOutcome(null);
+    setLatestProgress(null);
     setActiveTab('diff');
 
     void api
@@ -147,7 +209,24 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
       });
   }
 
+  function handleSelectTab(nextTab: NavTabId): void {
+    if (
+      applyingRunIdRef.current === null &&
+      latestProgressRef.current &&
+      (latestProgressRef.current.status === 'FAILED' ||
+        latestProgressRef.current.step === 'COMPLETED')
+    ) {
+      setLatestProgress(null);
+    }
+    setActiveTab(nextTab);
+  }
+
   function handleGoHome(): void {
+    if (applyingRunIdRef.current === null) {
+      setLatestProgress(null);
+      setApplyError(null);
+      setApplyOutcome(null);
+    }
     setActiveTab('dashboard');
     setHomeResetKey((prev) => prev + 1);
   }
@@ -155,9 +234,10 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
   return (
     <Layout
       activeTab={activeTab}
-      onSelectTab={setActiveTab}
+      onSelectTab={handleSelectTab}
       onGoHome={handleGoHome}
       latestProgress={latestProgress}
+      onDismissProgress={() => setLatestProgress(null)}
       byokTokenSummary={byokTokenSummary}
     >
       {activeTab === 'dashboard' && (
@@ -171,12 +251,12 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
       {activeTab === 'repos' && <RepoRegistry api={api} onGoHome={handleGoHome} />}
       {activeTab === 'nc' && (
         <NcReview
-          key={selectedRunId ?? 'none'}
           api={api}
           runId={selectedRunId}
           xsdDir={selectedXsdDir}
           byokConfig={byokConfig}
           applyingRunId={applyingRunId}
+          onRunUpdated={setSelectedRunId}
           onStartApply={handleStartApply}
           onGoHome={handleGoHome}
         />

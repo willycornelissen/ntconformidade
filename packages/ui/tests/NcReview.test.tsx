@@ -280,4 +280,82 @@ describe('NcReview (CUJ 2–3)', () => {
     await user.type(screen.getByLabelText(/Diretório XSD para validação/i), '/data/cache/svrs/NFe/xsd');
     expect(applyButton).not.toBeDisabled();
   });
+
+  it('UI-NR-04: surfaces previous FAILED run info, restores cached xsdDir, and forks into a new DRAFT run when applying', async () => {
+    const user = userEvent.setup();
+    const failedRun = {
+      runId: 'run-failed-prev',
+      dfe: 'NFe' as const,
+      ntId: 'NFe:2025.002:1.30',
+      status: 'FAILED' as const,
+      failedStep: 'MAVEN_TEST' as const,
+      errorMessage: 'Erro de compilação',
+      operatorName: 'Op',
+      provider: 'gemini' as const,
+      modelId: 'gemini-2.5-pro',
+      baseCommitSha: '1'.repeat(40),
+      branchName: null,
+      ncJsonPath: 'NFe/NC-2025.002-v1.30.json',
+      prUrl: null,
+      tokenUsage: null,
+      createdAt: '2026-11-19T12:00:00.000Z',
+      updatedAt: '2026-11-19T12:05:00.000Z',
+    };
+    const forkedDraftRun = {
+      ...failedRun,
+      runId: 'run-draft-new',
+      status: 'DRAFT' as const,
+      failedStep: null,
+      errorMessage: null,
+    };
+    const saveNc = vi.fn(async ({ nc }: { nc: NcDocument }) => ({
+      run: forkedDraftRun,
+      nc,
+      markdown: '# NC-2025.002-v1.30',
+      xsdDir: '/data/cache/svrs/NFe/2025.002_1.30/xsd',
+    }));
+    const onRunUpdated = vi.fn();
+    const onStartApply = vi.fn();
+
+    const api = makeMockApi({
+      getNc: vi.fn(async () => ({
+        run: failedRun,
+        nc: makeNc(false),
+        markdown: '# NC-2025.002-v1.30',
+        xsdDir: '/data/cache/svrs/NFe/2025.002_1.30/xsd',
+      })),
+      saveNc,
+    });
+
+    render(
+      <NcReview
+        api={api}
+        runId="run-failed-prev"
+        xsdDir=""
+        byokConfig={BYOK}
+        onRunUpdated={onRunUpdated}
+        onStartApply={onStartApply}
+      />,
+    );
+
+    expect(await screen.findByText(/Execução anterior \(run-failed-prev\) falhou/i)).toBeInTheDocument();
+    expect(screen.getByText(/Erro de compilação/i)).toBeInTheDocument();
+
+    const applyButton = screen.getByRole('button', { name: /Aplicar NC ao parser/i });
+    expect(applyButton).not.toBeDisabled();
+    await user.click(applyButton);
+
+    expect(saveNc).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: 'run-failed-prev',
+        createNewDraftIfNotDraft: true,
+      }),
+    );
+    expect(onRunUpdated).toHaveBeenCalledWith('run-draft-new');
+    expect(onStartApply).toHaveBeenCalledWith({
+      runId: 'run-draft-new',
+      byokConfig: BYOK,
+      xsdDir: '/data/cache/svrs/NFe/2025.002_1.30/xsd',
+    });
+  });
 });
