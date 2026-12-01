@@ -1,4 +1,4 @@
-import { accessSync, constants as fsConstants, existsSync, readFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -15,10 +15,31 @@ import { SafeStorageSecretStore } from './secret-store.js';
 export const STRICT_CSP_HEADER =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'none'";
 
-/** Resolves `NTC_DATA_DIR` override in unpacked runs or falls back to Electron `app.getPath('userData')`. */
+const DATA_SUBDIRECTORIES = ['ncs', 'cache', 'repos', 'worktrees', 'artifacts'] as const;
+
+/** Resolves the repository-root `data/` directory for unpacked desktop runs. */
+export function resolveDefaultWorkspaceDataDir(baseDir = import.meta.dirname): string {
+  return path.resolve(baseDir, '../../../data');
+}
+
+/**
+ * Ensures the root data directory and its standard runtime subdirectories (`ncs`, `cache`,
+ * `repos`, `worktrees`, `artifacts`) exist on disk before opening SQLite or SafeStorage.
+ */
+export function ensureNtcDataDirectories(dataDir: string): void {
+  mkdirSync(dataDir, { recursive: true });
+  for (const subdir of DATA_SUBDIRECTORIES) {
+    mkdirSync(path.join(dataDir, subdir), { recursive: true });
+  }
+}
+
+/**
+ * Resolves `NTC_DATA_DIR` override in unpacked runs, defaulting to workspace `data/` when unpacked
+ * or `app.getPath('userData')` when packaged.
+ */
 export function resolveNtcDataDir(
   env: NodeJS.ProcessEnv = process.env,
-  fallbackUserDataDir = path.resolve('data'),
+  fallbackUserDataDir = resolveDefaultWorkspaceDataDir(),
   isPackaged = false,
 ): string {
   if (!isPackaged) {
@@ -292,7 +313,11 @@ export async function bootstrapDesktopApp(): Promise<void> {
   Menu.setApplicationMenu(null);
 
   const isPackaged = app.isPackaged;
-  const dataDir = resolveNtcDataDir(process.env, app.getPath('userData'), isPackaged);
+  const fallbackDataDir = isPackaged
+    ? app.getPath('userData')
+    : resolveDefaultWorkspaceDataDir();
+  const dataDir = resolveNtcDataDir(process.env, fallbackDataDir, isPackaged);
+  ensureNtcDataDirectories(dataDir);
   const db = openDatabase(path.join(dataDir, 'ntc.sqlite'));
   let controller: ReturnType<typeof createDesktopIpcController> | null = null;
   let dbClosed = false;

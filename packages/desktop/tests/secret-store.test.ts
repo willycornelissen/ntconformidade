@@ -139,4 +139,26 @@ describe('SafeStorageSecretStore', () => {
       await expect(store.getSecret(GITEA_PAT_SECRET_KEY)).rejects.toThrow(/regular seguro/i);
     }
   });
+
+  it('SS-08: allows reading and updating vault on filesystems without POSIX chmod support (e.g. WSL2 DrvFs)', async () => {
+    const dir = createTempDir();
+    const vaultPath = path.join(dir, 'secrets.enc.json');
+    const store = new SafeStorageSecretStore({
+      vaultFilePath: vaultPath,
+      backend: makeMockSafeStorage(true),
+      supportsPosixPermissions: async () => false,
+    });
+
+    await store.setSecret('ntc:llm:github-copilot', 'ghu_copilot_token_123');
+    if (process.platform !== 'win32') {
+      chmodSync(vaultPath, 0o777);
+    }
+
+    await expect(store.getSecretStatus('ntc:llm:github-copilot')).resolves.toEqual({
+      configured: true,
+    });
+    await expect(store.getSecret('ntc:llm:github-copilot')).resolves.toBe('ghu_copilot_token_123');
+    await expect(store.setSecret(GITEA_PAT_SECRET_KEY, 'gitea_pat_456')).resolves.toBeUndefined();
+    await expect(store.getSecret(GITEA_PAT_SECRET_KEY)).resolves.toBe('gitea_pat_456');
+  });
 });

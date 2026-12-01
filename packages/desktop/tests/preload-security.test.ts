@@ -1,3 +1,6 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { IPC_CHANNELS } from '@ntc/core';
 import {
@@ -5,7 +8,9 @@ import {
   buildMainWindowOptions,
   configureLinuxGpuAcceleration,
   configureLinuxKeyringBackend,
+  ensureNtcDataDirectories,
   isAllowedNavigationUrl,
+  resolveDefaultWorkspaceDataDir,
   resolveDevServerUrl,
   resolveNtcDataDir,
   STRICT_CSP_HEADER,
@@ -223,5 +228,18 @@ describe('Preload Bridge & Electron BrowserWindow Security', () => {
     expect(resolveDevServerUrl(false, 'https://evil.example.com')).toBeUndefined();
     expect(resolveNtcDataDir({ NTC_DATA_DIR: '/tmp/override' }, '/var/userData', true)).toBe('/var/userData');
     expect(resolveNtcDataDir({ NTC_DATA_DIR: '/tmp/override' }, '/var/userData', false)).toBe('/tmp/override');
+    expect(resolveNtcDataDir({}, undefined, false)).toBe(resolveDefaultWorkspaceDataDir());
+    expect(resolveDefaultWorkspaceDataDir()).toBe(path.resolve(import.meta.dirname, '../../../data'));
+
+    const tempRoot = mkdtempSync(path.join(os.tmpdir(), 'ntc-data-tree-'));
+    try {
+      const targetDataDir = path.join(tempRoot, 'data');
+      ensureNtcDataDirectories(targetDataDir);
+      for (const subdir of ['ncs', 'cache', 'repos', 'worktrees', 'artifacts']) {
+        expect(existsSync(path.join(targetDataDir, subdir))).toBe(true);
+      }
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
   });
 });

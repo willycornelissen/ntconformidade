@@ -29,6 +29,27 @@ function assertValidSecretKey(key: string): void {
   }
 }
 
+async function probeDirectorySupportsPosixModes(dirPath: string): Promise<boolean> {
+  const probePath = path.join(dirPath, `.ntc-perm-probe-${process.pid}-${crypto.randomUUID()}`);
+  const flags =
+    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0);
+  let handle: Awaited<ReturnType<typeof open>> | null = null;
+  try {
+    handle = await open(probePath, flags, 0o600);
+    await handle.chmod(0o600).catch(() => undefined);
+    const probeStat = await handle.stat();
+    return (probeStat.mode & 0o077) === 0;
+  } catch {
+    // Fail closed if probe cannot be created/inspected so lax modes stay blocked.
+    return true;
+  } finally {
+    if (handle) {
+      await handle.close().catch(() => undefined);
+    }
+    await rm(probePath, { force: true }).catch(() => undefined);
+  }
+}
+
 /**
  * OS keyring-backed `SecretStorePort` persisting base64-encoded `Electron safeStorage`
  * ciphertexts inside an atomic `0o600` vault file. Never writes plaintext secrets to disk.
@@ -36,11 +57,18 @@ function assertValidSecretKey(key: string): void {
 export class SafeStorageSecretStore implements SecretStorePort {
   private readonly vaultFilePath: string;
   private readonly backend: SafeStorageBackend;
+  private readonly supportsPosixPermissions: (dirPath: string) => Promise<boolean>;
   private writeQueue: Promise<void> = Promise.resolve();
 
-  constructor(options: { readonly vaultFilePath: string; readonly backend: SafeStorageBackend }) {
+  constructor(options: {
+    readonly vaultFilePath: string;
+    readonly backend: SafeStorageBackend;
+    readonly supportsPosixPermissions?: (dirPath: string) => Promise<boolean>;
+  }) {
     this.vaultFilePath = path.resolve(options.vaultFilePath);
     this.backend = options.backend;
+    this.supportsPosixPermissions =
+      options.supportsPosixPermissions ?? probeDirectorySupportsPosixModes;
   }
 
   async setSecret(key: string, plaintextValue: string): Promise<void> {
@@ -130,7 +158,12 @@ export class SafeStorageSecretStore implements SecretStorePort {
         throw new Error('Caminho do cofre não é um arquivo regular seguro');
       }
       if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) {
-        throw new Error('Permissões do cofre inseguras; esperado 0600');
+        const enforcesPosixModes = await this.supportsPosixPermissions(
+          path.dirname(this.vaultFilePath),
+        );
+        if (enforcesPosixModes) {
+          throw new Error('Permissões do cofre inseguras; esperado 0600');
+        }
       }
     } catch (error) {
       if (getErrnoCode(error) === 'ENOENT') {

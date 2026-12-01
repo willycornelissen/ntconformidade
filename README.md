@@ -57,7 +57,7 @@ Aplicação desktop e núcleo headless para rastreamento de Notas Técnicas (NTs
 
 ## 4. Armazenamento Local, Segredos e Configuração Inicial
 
-- **Diretório de dados (`NTC_DATA_DIR`)**: em modo dev/desempacotado, se definido, armazena todos os dados da aplicação; em builds empacotados utiliza sempre `app.getPath('userData')` do Electron:
+- **Diretório de dados (`data/` ou `NTC_DATA_DIR`)**: em modo dev/desempacotado (`npm run dev:desktop`), utiliza por padrão a pasta `data/` na raiz do repositório (podendo ser sobrescrita via `NTC_DATA_DIR`); em builds empacotados utiliza sempre `app.getPath('userData')` do Electron:
   - `ntc.sqlite`: catálogo SVRS, registro dos 8 DFes, execuções (`compliance_runs`) e travas por repositório (`repo_locks`).
   - `secrets.enc.json`: cofre criptografado via `Electron safeStorage` (`0o600`), jamais expondo tokens em texto claro para o renderer ou para variáveis de ambiente de `mvn`/`git`/`java`.
   - `cache/svrs/<dfe>/`: PDFs e XSDs baixados/importados e textos extraídos por SHA-256.

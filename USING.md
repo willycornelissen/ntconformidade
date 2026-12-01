@@ -97,7 +97,7 @@ npm run rebuild:electron
 ### Modo A — Execução padrão com bundle de UI compilado (recomendado)
 
 1. Certifique-se de ter executado os Passos 3, 4 e 5.
-2. Opcionalmente, defina um diretório customizado para dados locais (`ntc.sqlite`, cofre criptografado, clones e worktrees) em modo desenvolvimento:
+2. Por padrão, em modo desenvolvimento (`npm run dev:desktop`), o banco SQLite (`ntc.sqlite`), o cofre criptografado e todos os demais arquivos de dados são salvos na pasta **`data/`** na raiz do projeto. Opcionalmente, você pode apontar outro diretório via `NTC_DATA_DIR`:
    ```bash
    # Linux / WSL2
    export NTC_DATA_DIR="$HOME/.ntc-data"
@@ -108,7 +108,7 @@ npm run rebuild:electron
    $env:NTC_DATA_DIR = "$env:USERPROFILE\.ntc-data"
    npm run dev:desktop
    ```
-   > Se `NTC_DATA_DIR` não for definido, será utilizado `app.getPath('userData')` do Electron. Em executáveis empacotados (`app.isPackaged === true`), `NTC_DATA_DIR` é ignorado por segurança e usa-se sempre `userData`.
+   > Se `NTC_DATA_DIR` não for definido em modo desenvolvimento, será usada a pasta `./data` do repositório. Em executáveis empacotados (`app.isPackaged === true`), `NTC_DATA_DIR` é ignorado por segurança e usa-se sempre `app.getPath('userData')`.
 
 ### Modo B — Desenvolvimento com Hot Reload (HMR) no React (`VITE_DEV_SERVER_URL`)
 

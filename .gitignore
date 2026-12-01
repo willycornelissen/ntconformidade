@@ -26,3 +26,7 @@ packages/desktop/release/
 
 # Read-only reference repository (independent nested git repo)
 nfe-parser/
+
+# Local runtime data (SQLite, encrypted secrets, cache, NCs, clones, worktrees, artifacts)
+data/*
+!data/.gitkeep
