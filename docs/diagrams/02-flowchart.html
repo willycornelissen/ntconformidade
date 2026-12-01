@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NT Conformidade — Flowchart de Aplicação e Reparo</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:       #f8fafc;
+      --color-paper-2:     #f1f5f9;
+      --color-ink:         #0f172a;
+      --color-muted:       #475569;
+      --color-soft:        #64748b;
+      --color-rule:        rgba(15,23,42,0.12);
+      --color-accent:      #047857;
+      --color-accent-tint: rgba(4,120,87,0.08);
+      --color-link:        #0369a1;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); min-height: 100vh; padding: 3rem 2rem; color: var(--color-ink); }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-eyebrow { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.6rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; color: var(--color-ink); margin-bottom: 0.5rem; }
+    .subtitle { font-family: var(--font-sans); font-size: 0.98rem; line-height: 1.55; color: var(--color-muted); max-width: 64ch; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 980px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+    .cards { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
+    @media (max-width: 800px) { .cards { grid-template-columns: 1fr; } }
+    .card { background: #ffffff; border-radius: 6px; border: 1px solid var(--color-rule); padding: 1.25rem; }
+    .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid rgba(15,23,42,0.08); }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card h3 { font-size: 0.875rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
+    .card li { margin-bottom: 0.35rem; padding-left: 0.875rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(15,23,42,0.28); font-size: 0.75rem; }
+    .footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid rgba(15,23,42,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">Flowchart · Decisão &amp; Loop de Reparo · Fase B</p>
+      <h1>Fluxo de Aprovação, Guardrails &amp; Reparo Limitado</h1>
+      <p class="subtitle">Lógica de decisão de <code>approveAndRunCompliance</code>: validação de staleness, bloqueios de parser, guardrails de patch, portão pré-build e até 3 tentativas no Maven.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 980 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ntc-flow-title ntc-flow-desc">
+        <title id="ntc-flow-title">Fluxo de Decisão da Fase B (Aplicação de NC)</title>
+        <desc id="ntc-flow-desc">Fluxograma detalhando as decisões de staleness, ausência de gaps, guardrails de patch Java 8 e XSD, aprovação pré-build, testes Maven e loop de reparo BYOK em até 3 tentativas.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#475569"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#047857"/>
+          </marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f8fafc"/>
+
+        <!-- ARROWS (drawn first) -->
+        <!-- 1. Start -> Diamond 1 (Readiness & No-Gap?) -->
+        <line x1="340" y1="88" x2="340" y2="124" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- 2. Diamond 1 (NO / Stale or Blocker) -> End Failed? Wait: let's route Diamond 1 YES (no_structural_gaps) right, NO (apply patch) down -->
+        <!-- Diamond 1: "Gaps estruturais?" center (340, 172), top 124, bottom 220, left 220, right 460 -->
+        <line x1="460" y1="172" x2="660" y2="172" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Diamond 1 -> Step 1 (Gerar patch em worktree) -->
+        <line x1="340" y1="220" x2="340" y2="260" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Step 1 -> Diamond 2 (Guardrails & XSD OK?) -->
+        <line x1="340" y1="308" x2="340" y2="344" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Diamond 2: center (340, 392), top 344, bottom 440, left 220, right 460 -->
+        <!-- Diamond 2 NO -> Diamond 4 (Tentativa < 3?) at x=640, y=392 -->
+        <line x1="460" y1="392" x2="540" y2="392" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Diamond 2 YES -> Diamond 3 (Pre-Build Diff + mvn test OK?) -->
+        <line x1="340" y1="440" x2="340" y2="480" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Diamond 3: center (340, 528), top 480, bottom 576, left 220, right 460 -->
+        <!-- Diamond 3 YES -> End PR Opened (accent happy path!) -->
+        <line x1="340" y1="576" x2="340" y2="616" stroke="#047857" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <!-- Diamond 3 NO -> Diamond 4 (right then up to bottom of Diamond 4) -->
+        <path d="M 460,528 H 632 Q 640,528 640,520 V 440" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Diamond 4: center (640, 392), top 344, bottom 440, left 540, right 740 -->
+        <!-- Diamond 4 YES -> Step Repair (x=560..720, y=260..308) -->
+        <line x1="640" y1="344" x2="640" y2="308" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Step Repair -> Merge dot (340, 328) horizontally so it never overlaps (340,308)->(340,344) -->
+        <path d="M 548,284 H 496 Q 488,284 488,292 V 320 Q 488,328 480,328 H 344" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Diamond 4 NO -> End Failed (x=780..940, y=368..416) -->
+        <line x1="740" y1="392" x2="780" y2="392" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- ARROW LABELS -->
+        <rect x="520" y="150" width="84" height="12" rx="2" fill="#f8fafc"/>
+        <text x="562" y="159" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">NO · NO GAPS</text>
+
+        <rect x="350" y="228" width="60" height="12" rx="2" fill="#f8fafc"/>
+        <text x="380" y="237" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">YES · GAPS</text>
+
+        <rect x="476" y="370" width="44" height="12" rx="2" fill="#f8fafc"/>
+        <text x="498" y="379" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FAIL</text>
+
+        <rect x="350" y="454" width="36" height="12" rx="2" fill="#f8fafc"/>
+        <text x="368" y="463" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PASS</text>
+
+        <rect x="350" y="590" width="36" height="12" rx="2" fill="#f8fafc"/>
+        <text x="368" y="599" fill="#047857" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PASS</text>
+
+        <rect x="528" y="506" width="80" height="12" rx="2" fill="#f8fafc"/>
+        <text x="568" y="515" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SYNTH/COMPILE</text>
+
+        <rect x="650" y="320" width="32" height="12" rx="2" fill="#f8fafc"/>
+        <text x="666" y="329" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">YES</text>
+
+        <rect x="744" y="370" width="32" height="12" rx="2" fill="#f8fafc"/>
+        <text x="760" y="379" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">NO</text>
+
+        <!-- NODES -->
+        <!-- Start Oval -->
+        <rect x="240" y="40" width="200" height="48" rx="20" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="1"/>
+        <text x="340" y="62" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Acionar applyNc</text>
+        <text x="340" y="76" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">staleness + blocker check</text>
+
+        <!-- Diamond 1 -->
+        <polygon points="340,124 460,172 340,220 220,172" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="340" y="168" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Possui gaps</text>
+        <text x="340" y="184" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">estruturais?</text>
+
+        <!-- End Oval: TESTED (No-Gap) -->
+        <rect x="660" y="148" width="200" height="48" rx="20" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="1"/>
+        <text x="760" y="170" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Concluído (TESTED)</text>
+        <text x="760" y="184" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">confirmed_no_gaps=true</text>
+
+        <!-- Step 1: Worktree + Patch Gen -->
+        <rect x="240" y="260" width="200" height="48" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="340" y="282" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Gerar Patch &amp; Worktree</text>
+        <text x="340" y="296" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">repo_locks · BYOK generatePatch</text>
+
+        <!-- Merge dot for repair loop -->
+        <circle cx="340" cy="328" r="4" fill="#0f172a"/>
+
+        <!-- Diamond 2: Guardrails & XSD -->
+        <polygon points="340,344 460,392 340,440 220,392" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="340" y="388" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Guardrails &amp;</text>
+        <text x="340" y="404" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">XSD válidos?</text>
+
+        <!-- Diamond 3: Pre-Build Diff & mvn test -->
+        <polygon points="340,480 460,528 340,576 220,528" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="340" y="524" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Diff aprovado &amp;</text>
+        <text x="340" y="540" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">mvn test verde?</text>
+
+        <!-- End Oval: PR Opened (FOCAL) -->
+        <rect x="232" y="616" width="216" height="56" rx="20" fill="rgba(4,120,87,0.08)" stroke="#047857" stroke-width="1.2"/>
+        <text x="340" y="642" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PR Aberto (PR_OPENED)</text>
+        <text x="340" y="658" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">.patch exportado · Gitea API</text>
+
+        <!-- Diamond 4: Tentativa < 3? -->
+        <polygon points="640,344 740,392 640,440 540,392" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="640" y="388" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Tentativa &lt; 3</text>
+        <text x="640" y="404" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">&amp; reparável?</text>
+
+        <!-- Step Repair: BYOK repairPatch -->
+        <rect x="548" y="260" width="184" height="48" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="640" y="282" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Reparar Patch (BYOK)</text>
+        <text x="640" y="296" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">reset · log sanitizado</text>
+
+        <!-- End Oval: Failed -->
+        <rect x="780" y="368" width="160" height="48" rx="20" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="1"/>
+        <text x="860" y="390" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">FAILED (SQLite)</text>
+        <text x="860" y="404" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">failedStep · .patch forense</text>
+
+        <!-- LEGEND -->
+        <line x1="40" y1="700" x2="940" y2="700" stroke="rgba(15,23,42,0.10)" stroke-width="0.8"/>
+        <text x="40" y="718" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.16em">LEGEND · SHAPE CARRIES TYPE</text>
+
+        <rect x="40" y="732" width="24" height="12" rx="6" fill="rgba(15,23,42,0.03)" stroke="rgba(15,23,42,0.30)" stroke-width="1"/>
+        <text x="72" y="742" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Início / Fim (oval)</text>
+
+        <rect x="216" y="732" width="24" height="12" rx="2" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="248" y="742" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Etapa (retângulo)</text>
+
+        <polygon points="392,738 404,732 416,738 404,744" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="424" y="742" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Decisão (losango)</text>
+
+        <circle cx="564" cy="738" r="4" fill="#0f172a"/>
+        <text x="576" y="742" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Junção de retorno</text>
+
+        <line x1="708" y1="738" x2="736" y2="738" stroke="#047857" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="744" y="742" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Caminho feliz</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-header"><span class="card-dot coral"></span><h3>Guardrails Determinísticos</h3></div>
+        <ul>
+          <li>Restringe edições a <code>domain</code>, <code>mapper</code>, <code>table</code>, <code>Default*TableParser</code> e <code>src/test/java</code> (máx. 12 arquivos / 600 linhas).</li>
+          <li>Bloqueia sintaxe Java 10+ (<code>var</code>, <code>record</code>, <code>sealed</code>), reflexão, sockets, remoção de <code>@JsonProperty</code> e referências a <code>test-files</code>.</li>
+          <li>XMLs sintéticos em <code>src/test/resources/synthetic/*.xml</code> são validados via <code>xsd-oracle validate-xml</code> antes do <code>mvn test</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-dot ink"></span><h3>Classificação de Falhas Maven</h3></div>
+        <ul>
+          <li><code>INFRA_ERROR</code> e <code>LEGACY_TEST_FAILURE</code> abortam imediatamente sem desperdiçar reparos BYOK.</li>
+          <li>Apenas <code>SYNTHETIC_OR_COMPILE_ERROR</code> aciona <code>repairPatch</code> com log sanitizado até 3 tentativas.</li>
+          <li>Rejeição humana no portão pré-build registra <code>USER_ABORT</code> e libera <code>repo_locks</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>NT Conformidade · SEF/MG</span>
+      <span>compliance-orchestrator.ts · patch-guardrails.ts · patch-engine.ts</span>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NT Conformidade — Máquina de Estados (ComplianceRun)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:       #f8fafc;
+      --color-paper-2:     #f1f5f9;
+      --color-ink:         #0f172a;
+      --color-muted:       #475569;
+      --color-soft:        #64748b;
+      --color-rule:        rgba(15,23,42,0.12);
+      --color-accent:      #047857;
+      --color-accent-tint: rgba(4,120,87,0.08);
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); min-height: 100vh; padding: 3rem 2rem; color: var(--color-ink); }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-eyebrow { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.6rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; color: var(--color-ink); margin-bottom: 0.5rem; }
+    .subtitle { font-family: var(--font-sans); font-size: 0.98rem; line-height: 1.55; color: var(--color-muted); max-width: 64ch; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 980px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+    .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
+    @media (max-width: 800px) { .cards { grid-template-columns: 1fr; } }
+    .card { background: #ffffff; border-radius: 6px; border: 1px solid var(--color-rule); padding: 1.25rem; }
+    .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid rgba(15,23,42,0.08); }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card h3 { font-size: 0.875rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
+    .card li { margin-bottom: 0.35rem; padding-left: 0.875rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(15,23,42,0.28); font-size: 0.75rem; }
+    .footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid rgba(15,23,42,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">State Machine · Lifecycle Phase Map · ALLOWED_RUN_TRANSITIONS</p>
+      <h1>Ciclo de Vida de uma Execução (ComplianceRun)</h1>
+      <p class="subtitle">Estados persistidos no SQLite (<code>DRAFT → APPROVED → TESTED → PR_OPENED</code> e <code>FAILED</code>), banda superior de espera/reparo e resultados terminais.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 980 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ntc-state-title ntc-state-desc">
+        <title id="ntc-state-title">Máquina de Estados de ComplianceRun</title>
+        <desc id="ntc-state-desc">Mapa de fases do ciclo de vida mostrando as transições permitidas de DRAFT, APPROVED, TESTED e PR_OPENED, estados de espera humana e loop de reparo, além dos desfechos terminais de rejeição e falha.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#475569"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#047857"/>
+          </marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f8fafc"/>
+
+        <!-- Band labels (subtle eyebrow guides) -->
+        <text x="40" y="36" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">WAIT &amp; RECOVERY BAND</text>
+        <text x="40" y="196" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">PRIMARY LIFECYCLE RAIL</text>
+        <text x="40" y="368" fill="#64748b" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TERMINAL OUTCOMES</text>
+
+        <!-- TRANSITIONS (drawn before states) -->
+        <!-- 1. Start dot (36, 256) -> DRAFT (76, 256) -->
+        <line x1="42" y1="256" x2="76" y2="256" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 2. DRAFT -> Human Wait (NC_APPROVAL): top of DRAFT (156, 220) up+right to (244, 92) -->
+        <path d="M 156,220 V 100 Q 156,92 164,92 H 244" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- 3. Human Wait -> APPROVED: bottom of Human Wait (356, 128) straight down to top of APPROVED (356, 220) -->
+        <line x1="356" y1="128" x2="356" y2="220" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 4. APPROVED -> Repair Loop: top of APPROVED at x=424 (clear of Human Wait x=244..404) up+right to Loop de Reparo (556, 80) -->
+        <path d="M 424,220 V 88 Q 424,80 432,80 H 556" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- 5. Repair Loop -> APPROVED (re-entry): (556, 112) H 452 Q 444,112 444,120 V 220 -->
+        <path d="M 556,112 H 452 Q 444,112 444,120 V 220" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- 6. APPROVED -> TESTED (primary rail) -->
+        <line x1="460" y1="256" x2="524" y2="256" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 7. TESTED -> PR_OPENED (headline accent!) -->
+        <line x1="684" y1="256" x2="764" y2="256" stroke="#047857" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <!-- 8. TESTED -> Terminal PR Declined (stays TESTED, .patch exported): bottom of TESTED (604, 292) straight down to (604, 396) -->
+        <line x1="604" y1="292" x2="604" y2="396" stroke="#475569" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- 9. APPROVED -> FAILED (USER_ABORT / MAVEN_TEST / GUARDRAILS): bottom of APPROVED (380, 292) straight down to (380, 396) -->
+        <line x1="380" y1="292" x2="380" y2="396" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 10. DRAFT -> FAILED (SVRS/PDF/ORACLE/LLM error): bottom of DRAFT (156, 292) down+right to left of FAILED (300, 432) -->
+        <path d="M 156,292 V 424 Q 156,432 164,432 H 300" fill="none" stroke="#475569" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- TRANSITION LABELS (masked, 6-10px gap) -->
+        <rect x="160" y="70" width="76" height="12" rx="2" fill="#f8fafc"/>
+        <text x="198" y="79" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REVIEW_NC</text>
+
+        <rect x="312" y="164" width="88" height="12" rx="2" fill="#f8fafc"/>
+        <text x="356" y="173" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">APPLY_NC</text>
+
+        <rect x="448" y="58" width="88" height="12" rx="2" fill="#f8fafc"/>
+        <text x="492" y="67" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PATCH_ERR</text>
+
+        <rect x="456" y="136" width="84" height="12" rx="2" fill="#f8fafc"/>
+        <text x="498" y="145" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RETRY ≤ 3</text>
+
+        <rect x="464" y="234" width="56" height="12" rx="2" fill="#f8fafc"/>
+        <text x="492" y="243" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MVN OK</text>
+
+        <rect x="690" y="234" width="68" height="12" rx="2" fill="#f8fafc"/>
+        <text x="724" y="243" fill="#047857" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PUSH + PR</text>
+
+        <rect x="614" y="336" width="84" height="12" rx="2" fill="#f8fafc"/>
+        <text x="656" y="345" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PR_DECLINED</text>
+
+        <rect x="390" y="336" width="84" height="12" rx="2" fill="#f8fafc"/>
+        <text x="432" y="345" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ABORT / ERR</text>
+
+        <rect x="172" y="410" width="96" height="12" rx="2" fill="#f8fafc"/>
+        <text x="220" y="419" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PHASE_A_ERR</text>
+
+        <!-- START DOT -->
+        <circle cx="36" cy="256" r="6" fill="#0f172a"/>
+
+        <!-- SUPPORTING STATES (Wait / Recovery) -->
+        <rect x="244" y="56" width="160" height="72" rx="8" fill="#f8fafc" stroke="#475569" stroke-width="1" stroke-dasharray="5,4"/>
+        <rect x="254" y="64" width="38" height="12" rx="2" fill="none" stroke="rgba(71,85,105,0.45)" stroke-width="0.8"/>
+        <text x="273" y="73" fill="#475569" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">WAIT</text>
+        <text x="324" y="97" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Aprovação NC</text>
+        <text x="324" y="113" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">SKIP blocker / no_gaps</text>
+
+        <rect x="556" y="56" width="160" height="72" rx="8" fill="#f8fafc" stroke="#475569" stroke-width="1" stroke-dasharray="5,4"/>
+        <rect x="566" y="64" width="56" height="12" rx="2" fill="none" stroke="rgba(71,85,105,0.45)" stroke-width="0.8"/>
+        <text x="594" y="73" fill="#475569" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">RECOVERY</text>
+        <text x="636" y="97" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Loop de Reparo</text>
+        <text x="636" y="113" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">tentativa 1..3 · BYOK</text>
+
+        <!-- PRIMARY RAIL STATES (4 states) -->
+        <rect x="76" y="220" width="160" height="72" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="156" y="252" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">DRAFT</text>
+        <text x="156" y="268" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">NC-&lt;NT&gt;.json gerada</text>
+
+        <rect x="300" y="220" width="160" height="72" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="380" y="252" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">APPROVED</text>
+        <text x="380" y="268" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">repo_lock · worktree</text>
+
+        <rect x="524" y="220" width="160" height="72" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="604" y="252" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">TESTED</text>
+        <text x="604" y="268" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">mvn OK · .patch salvo</text>
+
+        <!-- FOCAL COMPLETION: PR_OPENED -->
+        <rect x="764" y="220" width="176" height="72" rx="8" fill="rgba(4,120,87,0.08)" stroke="#047857" stroke-width="1.2"/>
+        <circle cx="788" cy="244" r="7" fill="none" stroke="#047857" stroke-width="1.2"/>
+        <circle cx="788" cy="244" r="4" fill="#047857"/>
+        <text x="860" y="252" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PR_OPENED</text>
+        <text x="860" y="268" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">prUrl persistida</text>
+
+        <!-- TERMINAL OUTCOMES -->
+        <rect x="300" y="396" width="160" height="72" rx="8" fill="rgba(15,23,42,0.04)" stroke="#475569" stroke-width="1.4" stroke-dasharray="3,3"/>
+        <rect x="310" y="404" width="56" height="12" rx="2" fill="none" stroke="rgba(71,85,105,0.45)" stroke-width="0.8"/>
+        <text x="338" y="413" fill="#475569" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">TERMINAL</text>
+        <text x="380" y="438" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">FAILED</text>
+        <text x="380" y="454" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">failedStep · lock livre</text>
+
+        <rect x="524" y="396" width="160" height="72" rx="8" fill="rgba(15,23,42,0.04)" stroke="#475569" stroke-width="1"/>
+        <rect x="534" y="404" width="56" height="12" rx="2" fill="none" stroke="rgba(71,85,105,0.45)" stroke-width="0.8"/>
+        <text x="562" y="413" fill="#475569" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">CONTINGÊNCIA</text>
+        <text x="604" y="438" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">TESTED (Sem PR)</text>
+        <text x="604" y="454" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">somente .patch local</text>
+
+        <!-- LEGEND -->
+        <line x1="40" y1="500" x2="940" y2="500" stroke="rgba(15,23,42,0.10)" stroke-width="0.8"/>
+        <text x="40" y="518" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <circle cx="116" cy="514" r="5" fill="#0f172a"/>
+        <text x="128" y="518" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Início</text>
+
+        <rect x="184" y="508" width="18" height="12" rx="3" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <text x="208" y="518" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Estado ativo</text>
+
+        <rect x="296" y="508" width="18" height="12" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="320" y="518" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Espera / Recuperação</text>
+
+        <rect x="456" y="508" width="18" height="12" rx="3" fill="rgba(4,120,87,0.08)" stroke="#047857" stroke-width="1.2"/>
+        <text x="480" y="518" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Conclusão (PR_OPENED)</text>
+
+        <rect x="640" y="508" width="18" height="12" rx="3" fill="rgba(15,23,42,0.04)" stroke="#475569" stroke-width="1.2" stroke-dasharray="2,2"/>
+        <text x="664" y="518" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Falha terminal (FAILED)</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-header"><span class="card-dot coral"></span><h3>Invariantes de Transição</h3></div>
+        <ul>
+          <li><code>assertValidRunTransition</code> impõe grafo acíclico: <code>PR_OPENED</code> e <code>FAILED</code> são estados absorventes sem transições de saída.</li>
+          <li>Transição para <code>FAILED</code> exige obrigatoriamente <code>failedStep</code> (14 valores possíveis) e <code>errorMessage</code> sanitizada.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-dot ink"></span><h3>Anotação Transversal</h3></div>
+        <ul>
+          <li><code>* → FAILED</code> aplica-se a qualquer estado ativo quando ocorrem erros de rede, timeout, staleness ou aborto do operador, liberando o <code>repo_lock</code> em bloco <code>finally</code>.</li>
+          <li>A rejeição apenas da abertura de PR mantém o status em <code>TESTED</code> com o arquivo <code>.patch</code> preservado para contingência.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>NT Conformidade · SEF/MG</span>
+      <span>types.ts (ALLOWED_RUN_TRANSITIONS) · sqlite.ts · compliance-orchestrator.ts</span>
+    </div>
+  </div>
+</body>
+</html>

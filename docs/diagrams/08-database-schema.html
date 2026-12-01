@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NT Conformidade — Database Schema (SQLite WAL)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:       #f8fafc;
+      --color-paper-2:     #f1f5f9;
+      --color-ink:         #0f172a;
+      --color-muted:       #475569;
+      --color-soft:        #64748b;
+      --color-rule:        rgba(15,23,42,0.12);
+      --color-accent:      #047857;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); min-height: 100vh; padding: 3rem 2rem; color: var(--color-ink); }
+    .container { max-width: 1160px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-eyebrow { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.6rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; color: var(--color-ink); margin-bottom: 0.5rem; }
+    .subtitle { font-family: var(--font-sans); font-size: 0.98rem; line-height: 1.55; color: var(--color-muted); max-width: 64ch; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1080px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+    .cards { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
+    @media (max-width: 800px) { .cards { grid-template-columns: 1fr; } }
+    .card { background: #ffffff; border-radius: 6px; border: 1px solid var(--color-rule); padding: 1.25rem; }
+    .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid rgba(15,23,42,0.08); }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.ink { background: var(--color-ink); }
+    .card-dot.muted { background: var(--color-muted); }
+    .card h3 { font-size: 0.875rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
+    .card li { margin-bottom: 0.35rem; padding-left: 0.875rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(15,23,42,0.28); font-size: 0.75rem; }
+    .footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid rgba(15,23,42,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">Database Schema · SQLite 3 WAL · Migrations 001–003</p>
+      <h1>Esquema Físico de Persistência (<code>ntc.sqlite</code>)</h1>
+      <p class="subtitle">Cinco tabelas físicas de domínio (<code>dfe_repos</code>, <code>nt_catalog</code>, <code>compliance_runs</code>, <code>repo_locks</code>, <code>app_settings</code>) com tipos SQLite, restrições, índices e chaves estrangeiras em nível de coluna.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1080 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ntc-db-title ntc-db-desc">
+        <title id="ntc-db-title">Esquema Físico SQLite WAL do NT Conformidade</title>
+        <desc id="ntc-db-desc">Diagrama de esquema físico mostrando cinco tabelas SQLite com chaves estrangeiras por coluna de compliance_runs.nt_id para nt_catalog.id e de repo_locks.dfe para dfe_repos.dfe.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#475569"/>
+          </marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f8fafc"/>
+
+        <!-- Schema Group: main (SQLite default/main db) -->
+        <rect x="28" y="24" width="1024" height="500" rx="8" fill="rgba(15,23,42,0.02)" stroke="rgba(15,23,42,0.18)" stroke-width="0.8" stroke-dasharray="4,4"/>
+        <text x="44" y="40" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">SQLITE WAL · MAIN (FOREIGN_KEYS = ON)</text>
+
+        <!-- FK CONNECTORS (drawn before tables, column-center to column-center) -->
+        <!-- FK1: repo_locks.dfe (316, 396) -> dfe_repos.dfe (316, 96) -->
+        <path d="M 316,396 H 336 Q 344,396 344,388 V 104 Q 344,96 336,96 H 316" fill="none" stroke="#475569" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <!-- FK2: compliance_runs.nt_id (left edge 764, 144) -> nt_catalog.id (right edge 632, 96) -->
+        <path d="M 764,144 H 706 Q 698,144 698,136 V 104 Q 698,96 690,96 H 632" fill="none" stroke="#475569" stroke-width="1" marker-end="url(#arrow)"/>
+
+        <!-- FK LABELS (masked, 6-10px gap, clear of all table boxes) -->
+        <rect x="240" y="314" width="108" height="12" rx="2" fill="#f8fafc"/>
+        <text x="294" y="323" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE NO ACTION</text>
+
+        <rect x="644" y="160" width="108" height="12" rx="2" fill="#f8fafc"/>
+        <text x="698" y="169" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON DELETE NO ACTION</text>
+
+        <!-- TABLE 1: main.dfe_repos (x=48..316, w=268) -->
+        <rect x="48" y="56" width="268" height="232" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="48" y="56" width="268" height="28" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="48" y="76" width="268" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="48" y1="84" x2="316" y2="84" stroke="rgba(15,23,42,0.22)" stroke-width="1"/>
+        <text x="60" y="74" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif">main.dfe_repos</text>
+        <rect x="264" y="64" width="40" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+        <text x="284" y="73" fill="#0f172a" opacity="0.8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+
+        <rect x="48" y="84" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="60" y="100" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">dfe</text>
+        <rect x="192" y="90" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="99" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PK</text>
+        <text x="304" y="100" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="60" y="124" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">repo_slug</text>
+        <rect x="192" y="114" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="123" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="124" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="48" y="132" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="60" y="148" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">gitea_url</text>
+        <rect x="192" y="138" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="147" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="148" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="60" y="172" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">base_branch</text>
+        <rect x="192" y="162" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="171" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="172" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="48" y="180" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="60" y="196" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">domain_package</text>
+        <rect x="192" y="186" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="195" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="196" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="60" y="220" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">parser_package</text>
+        <rect x="192" y="210" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="219" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="220" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="48" y="228" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="60" y="244" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">svrs_relative_path</text>
+        <rect x="192" y="234" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="243" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="244" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="60" y="270" fill="#475569" font-size="9" font-family="'Geist Mono', monospace">+ 6 more columns</text>
+
+        <!-- TABLE 2: main.repo_locks (x=48..316, w=268) -->
+        <rect x="48" y="356" width="268" height="104" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="48" y="356" width="268" height="28" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="48" y="376" width="268" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="48" y1="384" x2="316" y2="384" stroke="rgba(15,23,42,0.22)" stroke-width="1"/>
+        <text x="60" y="374" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif">main.repo_locks</text>
+        <rect x="264" y="364" width="40" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+        <text x="284" y="373" fill="#0f172a" opacity="0.8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+
+        <rect x="48" y="384" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="60" y="400" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">dfe</text>
+        <rect x="192" y="390" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="399" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PK</text>
+        <rect x="218" y="390" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="229" y="399" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">FK</text>
+        <text x="304" y="400" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="60" y="424" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">run_id</text>
+        <rect x="192" y="414" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="423" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="424" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="48" y="432" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="60" y="448" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">locked_at</text>
+        <rect x="192" y="438" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="203" y="447" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="304" y="448" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <!-- TABLE 3: main.nt_catalog (x=364..632, w=268) -->
+        <rect x="364" y="56" width="268" height="272" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="364" y="56" width="268" height="28" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="364" y="76" width="268" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="364" y1="84" x2="632" y2="84" stroke="rgba(15,23,42,0.22)" stroke-width="1"/>
+        <text x="376" y="74" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif">main.nt_catalog</text>
+        <rect x="580" y="64" width="40" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+        <text x="600" y="73" fill="#0f172a" opacity="0.8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+
+        <rect x="364" y="84" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="376" y="100" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">id</text>
+        <rect x="504" y="90" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="515" y="99" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PK</text>
+        <text x="620" y="100" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="376" y="124" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">dfe</text>
+        <rect x="504" y="114" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="515" y="123" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">UQ</text>
+        <rect x="530" y="114" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="541" y="123" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="620" y="124" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="364" y="132" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="376" y="148" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">nt_number</text>
+        <rect x="504" y="138" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="515" y="147" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">UQ</text>
+        <text x="620" y="148" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="376" y="172" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">nt_version</text>
+        <rect x="504" y="162" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="515" y="171" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">UQ</text>
+        <text x="620" y="172" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="364" y="180" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="376" y="196" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">published_date</text>
+        <rect x="504" y="186" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="515" y="195" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="620" y="196" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="376" y="220" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">pdf_sha256</text>
+        <text x="620" y="220" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="364" y="228" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="376" y="244" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">source_status</text>
+        <rect x="504" y="234" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="515" y="243" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="620" y="244" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="376" y="270" fill="#475569" font-size="9" font-family="'Geist Mono', monospace">+ 6 more columns</text>
+        <line x1="364" y1="284" x2="632" y2="284" stroke="rgba(15,23,42,0.12)" stroke-width="0.8"/>
+        <text x="376" y="298" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">INDEXES</text>
+        <text x="376" y="316" fill="#475569" font-size="9" font-family="'Geist Mono', monospace">idx_nt_catalog_dfe_date</text>
+
+        <!-- TABLE 4: main.compliance_runs (x=764..1032, w=268) -->
+        <rect x="764" y="56" width="268" height="272" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="764" y="56" width="268" height="28" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="764" y="76" width="268" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="764" y1="84" x2="1032" y2="84" stroke="rgba(15,23,42,0.22)" stroke-width="1"/>
+        <text x="776" y="74" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif">main.compliance_runs</text>
+        <rect x="980" y="64" width="40" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+        <text x="1000" y="73" fill="#0f172a" opacity="0.8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+
+        <rect x="764" y="84" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="776" y="100" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">run_id</text>
+        <rect x="904" y="90" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="99" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PK</text>
+        <text x="1020" y="100" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="776" y="124" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">dfe</text>
+        <rect x="904" y="114" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="123" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1020" y="124" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="764" y="132" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="776" y="148" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">nt_id</text>
+        <rect x="904" y="138" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="147" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">FK</text>
+        <rect x="930" y="138" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="941" y="147" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1020" y="148" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="776" y="172" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">status</text>
+        <rect x="904" y="162" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="171" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1020" y="172" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="764" y="180" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="776" y="196" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">failed_step</text>
+        <text x="1020" y="196" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="776" y="220" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">base_commit_sha</text>
+        <text x="1020" y="220" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="764" y="228" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="776" y="244" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">pr_url</text>
+        <text x="1020" y="244" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="776" y="270" fill="#475569" font-size="9" font-family="'Geist Mono', monospace">+ 9 more columns</text>
+        <line x1="764" y1="284" x2="1032" y2="284" stroke="rgba(15,23,42,0.12)" stroke-width="0.8"/>
+        <text x="776" y="298" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">INDEXES</text>
+        <text x="776" y="316" fill="#475569" font-size="9" font-family="'Geist Mono', monospace">idx_compliance_runs_dfe_status</text>
+
+        <!-- TABLE 5: main.app_settings (x=764..1032, w=268) -->
+        <rect x="764" y="356" width="268" height="104" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="764" y="356" width="268" height="28" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="764" y="376" width="268" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="764" y1="384" x2="1032" y2="384" stroke="rgba(15,23,42,0.22)" stroke-width="1"/>
+        <text x="776" y="374" fill="#0f172a" font-size="12" font-weight="600" font-family="'Geist', sans-serif">main.app_settings</text>
+        <rect x="980" y="364" width="40" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.40)" stroke-width="0.8"/>
+        <text x="1000" y="373" fill="#0f172a" opacity="0.8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+
+        <rect x="764" y="384" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="776" y="400" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">key</text>
+        <rect x="904" y="390" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="399" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PK</text>
+        <text x="1020" y="400" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <text x="776" y="424" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">value_json</text>
+        <rect x="904" y="414" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="423" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1020" y="424" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <rect x="764" y="432" width="268" height="24" fill="rgba(15,23,42,0.02)"/>
+        <text x="776" y="448" fill="#0f172a" font-size="12" font-family="'Geist', sans-serif">updated_at</text>
+        <rect x="904" y="438" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="915" y="447" fill="#0f172a" opacity="0.75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="1020" y="448" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <!-- LEGEND -->
+        <line x1="28" y1="548" x2="1052" y2="548" stroke="rgba(15,23,42,0.10)" stroke-width="0.8"/>
+        <text x="28" y="568" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="104" y="558" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="115" y="567" fill="#0f172a" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PK</text>
+        <text x="134" y="568" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Primary key</text>
+
+        <rect x="228" y="558" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="239" y="567" fill="#0f172a" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">FK</text>
+        <text x="258" y="568" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Foreign key</text>
+
+        <rect x="352" y="558" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="363" y="567" fill="#0f172a" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">UQ</text>
+        <text x="382" y="568" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Unique tuple</text>
+
+        <rect x="480" y="558" width="22" height="12" rx="2" fill="none" stroke="rgba(15,23,42,0.35)" stroke-width="0.8"/><text x="491" y="567" fill="#0f172a" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">NN</text>
+        <text x="510" y="568" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Not null</text>
+
+        <line x1="596" y1="564" x2="628" y2="564" stroke="#475569" stroke-width="1" marker-end="url(#arrow)"/>
+        <text x="636" y="568" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Column-level FK (non-cascading)</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-header"><span class="card-dot ink"></span><h3>Pragmas &amp; Controle de Migrações</h3></div>
+        <ul>
+          <li>Abertura em <code>sqlite.ts</code> habilita <code>journal_mode = WAL</code>, <code>busy_timeout = 5000</code>, <code>foreign_keys = ON</code> e <code>trusted_schema = OFF</code>.</li>
+          <li>A tabela de controle <code>schema_migrations</code> valida o checksum SHA-256 de cada arquivo <code>.sql</code> em disco contra adulteração.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-dot muted"></span><h3>Restrições Físicas &amp; Integridade</h3></div>
+        <ul>
+          <li><code>compliance_runs.status</code> possui <code>CHECK(status IN ('DRAFT','APPROVED','TESTED','PR_OPENED','FAILED'))</code> no DDL.</li>
+          <li>Nenhuma FK utiliza <code>ON DELETE CASCADE</code>; referências preservam histórico de auditoria em <code>nt_catalog</code> e <code>dfe_repos</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>NT Conformidade · SEF/MG</span>
+      <span>sqlite.ts · migrations/001_initial.sql · 002_repo_metadata_and_locks.sql · 003_app_settings.sql</span>
+    </div>
+  </div>
+</body>
+</html>

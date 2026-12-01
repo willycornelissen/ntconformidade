@@ -543,15 +543,17 @@ export function DashboardNts({
         >
           Sincronizar SVRS
         </button>
-        <button
-          type="button"
-          className="btn"
-          disabled={busy}
-          aria-expanded={showManualForm}
-          onClick={() => setShowManualForm((prev) => !prev)}
-        >
-          Importar NT Manual
-        </button>
+        {selectedDfe && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            aria-expanded={showManualForm}
+            onClick={() => setShowManualForm((prev) => !prev)}
+          >
+            Importar NT Manual
+          </button>
+        )}
       </div>
     </div>
   );
@@ -577,7 +579,7 @@ export function DashboardNts({
           ))}
         </div>
       )}
-      {showManualForm && (
+      {selectedDfe && showManualForm && (
         <ManualNtImportForm
           busy={busy}
           dfe={manualDfe}
@@ -612,6 +614,7 @@ export function DashboardNts({
             onClick={() => {
               setSelectedDfe(null);
               setSearchQuery('');
+              setShowManualForm(false);
             }}
           >
             Voltar à Tela Inicial
@@ -665,6 +668,8 @@ export function DashboardNts({
           busy={busy}
           onSelectDfe={(dfe) => {
             setSelectedDfe(dfe);
+            setManualDfe(dfe);
+            setShowManualForm(false);
             setSearchQuery('');
           }}
         />

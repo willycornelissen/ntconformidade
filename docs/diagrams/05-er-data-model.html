@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NT Conformidade — Modelo ER / Domínio</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:       #f8fafc;
+      --color-paper-2:     #f1f5f9;
+      --color-ink:         #0f172a;
+      --color-muted:       #475569;
+      --color-soft:        #64748b;
+      --color-rule:        rgba(15,23,42,0.12);
+      --color-accent:      #047857;
+      --color-accent-tint: rgba(4,120,87,0.08);
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); min-height: 100vh; padding: 3rem 2rem; color: var(--color-ink); }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .header { margin-bottom: 2rem; }
+    .header-eyebrow { font-family: var(--font-mono); font-size: 0.68rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.6rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.75rem, 3vw + 1rem, 2.5rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; color: var(--color-ink); margin-bottom: 0.5rem; }
+    .subtitle { font-family: var(--font-sans); font-size: 0.98rem; line-height: 1.55; color: var(--color-muted); max-width: 64ch; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    svg { width: 100%; min-width: 1000px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+    .cards { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 1rem; margin-top: 1.5rem; }
+    @media (max-width: 800px) { .cards { grid-template-columns: 1fr; } }
+    .card { background: #ffffff; border-radius: 6px; border: 1px solid var(--color-rule); padding: 1.25rem; }
+    .card-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid rgba(15,23,42,0.08); }
+    .card-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .card-dot.coral { background: var(--color-accent); }
+    .card-dot.ink { background: var(--color-ink); }
+    .card h3 { font-size: 0.875rem; font-weight: 600; color: var(--color-ink); }
+    .card ul { list-style: none; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.55; }
+    .card li { margin-bottom: 0.35rem; padding-left: 0.875rem; position: relative; }
+    .card li::before { content: '—'; position: absolute; left: 0; color: rgba(15,23,42,0.28); font-size: 0.75rem; }
+    .footer { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid rgba(15,23,42,0.10); font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; color: var(--color-soft); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <p class="header-eyebrow">ER / Data Model · Modelo Conceitual de Domínio</p>
+      <h1>Entidades de Domínio &amp; Contratos NC-&lt;NT&gt;</h1>
+      <p class="subtitle">Relacionamentos e cardinalidades entre o catálogo dos 8 DFes, Notas Técnicas SVRS, execuções (raiz agregada), travas de concorrência e itens da Nota de Conformidade.</p>
+    </div>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1000 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ntc-er-title ntc-er-desc">
+        <title id="ntc-er-title">Modelo ER de Domínio do NT Conformidade</title>
+        <desc id="ntc-er-desc">Diagrama entidade-relacionamento ligando DfeRepoEntry a NtCatalogEntry, RepoLock e ComplianceRun (raiz agregada), que produz NcDocument composto por NcItem.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#475569"/>
+          </marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f8fafc"/>
+
+        <!-- RELATIONSHIP LINES (drawn first) -->
+        <!-- 1. DfeRepoEntry (x=40..280, y=40..240) -> NtCatalogEntry (x=380..620, y=40..216): horizontal at y=128 -->
+        <line x1="280" y1="128" x2="380" y2="128" stroke="#475569" stroke-width="1"/>
+        <!-- 2. DfeRepoEntry (bottom x=160, y=240) -> RepoLock (x=40..280, y=340..456): vertical at x=160 -->
+        <line x1="160" y1="240" x2="160" y2="340" stroke="#475569" stroke-width="1"/>
+        <!-- 3. NtCatalogEntry (bottom x=500, y=216) -> ComplianceRun (x=380..620, y=296..512): vertical at x=500 -->
+        <line x1="500" y1="216" x2="500" y2="296" stroke="#475569" stroke-width="1"/>
+        <!-- 4. DfeRepoEntry (right edge y=200) -> ComplianceRun (left edge y=360) via orthogonal elbow -->
+        <path d="M 280,200 H 324 Q 332,200 332,208 V 352 Q 332,360 340,360 H 380" fill="none" stroke="#475569" stroke-width="1"/>
+        <!-- 5. ComplianceRun (right edge y=380) -> NcDocument (x=720..960, y=40..216? No, place NcDocument at y=280..456 and NcItem at y=40..236? Even cleaner: NcDocument at x=720..960, y=296..460, NcItem at x=720..960, y=40..220!) -->
+        <line x1="620" y1="380" x2="720" y2="380" stroke="#475569" stroke-width="1"/>
+        <!-- 6. NcDocument (top x=840, y=296) -> NcItem (bottom x=840, y=220): vertical at x=840 -->
+        <line x1="840" y1="220" x2="840" y2="296" stroke="#475569" stroke-width="1"/>
+
+        <!-- CARDINALITY & RELATIONSHIP LABELS (masked, 6-10px off lines/edges) -->
+        <!-- Rel 1: DfeRepoEntry 1..N NtCatalogEntry -->
+        <rect x="286" y="106" width="14" height="12" rx="2" fill="#f8fafc"/>
+        <text x="293" y="115" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+        <rect x="358" y="106" width="16" height="12" rx="2" fill="#f8fafc"/>
+        <text x="366" y="115" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">N</text>
+        <rect x="304" y="136" width="56" height="12" rx="2" fill="#f8fafc"/>
+        <text x="332" y="145" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CATALOGS</text>
+
+        <!-- Rel 2: DfeRepoEntry 1..0..1 RepoLock -->
+        <rect x="168" y="250" width="14" height="12" rx="2" fill="#f8fafc"/>
+        <text x="175" y="259" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+        <rect x="168" y="318" width="28" height="12" rx="2" fill="#f8fafc"/>
+        <text x="182" y="327" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">0..1</text>
+        <rect x="108" y="284" width="44" height="12" rx="2" fill="#f8fafc"/>
+        <text x="130" y="293" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOCKS</text>
+
+        <!-- Rel 3: NtCatalogEntry 1..N ComplianceRun -->
+        <rect x="508" y="226" width="14" height="12" rx="2" fill="#f8fafc"/>
+        <text x="515" y="235" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+        <rect x="508" y="274" width="16" height="12" rx="2" fill="#f8fafc"/>
+        <text x="516" y="283" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">N</text>
+        <rect x="424" y="250" width="68" height="12" rx="2" fill="#f8fafc"/>
+        <text x="458" y="259" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXECUTES</text>
+
+        <!-- Rel 4: DfeRepoEntry 1..N ComplianceRun -->
+        <rect x="286" y="178" width="14" height="12" rx="2" fill="#f8fafc"/>
+        <text x="293" y="187" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+        <rect x="358" y="338" width="16" height="12" rx="2" fill="#f8fafc"/>
+        <text x="366" y="347" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">N</text>
+        <rect x="268" y="274" width="56" height="12" rx="2" fill="#f8fafc"/>
+        <text x="296" y="283" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TARGETS</text>
+
+        <!-- Rel 5: ComplianceRun 1..0..1 NcDocument -->
+        <rect x="626" y="358" width="14" height="12" rx="2" fill="#f8fafc"/>
+        <text x="633" y="367" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+        <rect x="686" y="358" width="28" height="12" rx="2" fill="#f8fafc"/>
+        <text x="700" y="367" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">0..1</text>
+        <rect x="636" y="388" width="68" height="12" rx="2" fill="#f8fafc"/>
+        <text x="670" y="397" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PRODUCES</text>
+
+        <!-- Rel 6: NcDocument 1..1..* NcItem -->
+        <rect x="848" y="274" width="14" height="12" rx="2" fill="#f8fafc"/>
+        <text x="855" y="283" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+        <rect x="848" y="230" width="28" height="12" rx="2" fill="#f8fafc"/>
+        <text x="862" y="239" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1..*</text>
+        <rect x="768" y="252" width="64" height="12" rx="2" fill="#f8fafc"/>
+        <text x="800" y="261" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CONTAINS</text>
+
+        <!-- ENTITIES (6 boxes) -->
+        <!-- 1. DfeRepoEntry -->
+        <rect x="40" y="40" width="240" height="200" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="40" y="40" width="240" height="40" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="40" y="72" width="240" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="40" y1="80" x2="280" y2="80" stroke="rgba(15,23,42,0.20)" stroke-width="1"/>
+        <text x="56" y="56" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="56" y="72" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', sans-serif">DfeRepoEntry</text>
+        <text x="56" y="100" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># dfe</text>
+        <text x="264" y="100" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">DfeCode</text>
+        <text x="56" y="120" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">repoSlug</text>
+        <text x="264" y="120" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+        <text x="56" y="140" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">giteaUrl</text>
+        <text x="264" y="140" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">https_url</text>
+        <text x="56" y="160" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">domainPackage</text>
+        <text x="264" y="160" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">java_pkg</text>
+        <text x="56" y="180" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">mapperPackage</text>
+        <text x="264" y="180" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">java_pkg</text>
+        <text x="56" y="200" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">parserPackage</text>
+        <text x="264" y="200" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">java_pkg</text>
+        <text x="56" y="220" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">tagPrefix</text>
+        <text x="264" y="220" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+
+        <!-- 2. NtCatalogEntry -->
+        <rect x="380" y="40" width="240" height="176" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="380" y="40" width="240" height="40" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="380" y="72" width="240" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="380" y1="80" x2="620" y2="80" stroke="rgba(15,23,42,0.20)" stroke-width="1"/>
+        <text x="396" y="56" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="396" y="72" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', sans-serif">NtCatalogEntry</text>
+        <text x="396" y="100" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># id</text>
+        <text x="604" y="100" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+        <text x="396" y="120" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">→ dfe</text>
+        <text x="604" y="120" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">DfeCode</text>
+        <text x="396" y="140" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">ntNumber · ver</text>
+        <text x="604" y="140" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">unique</text>
+        <text x="396" y="160" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">publishedDate</text>
+        <text x="604" y="160" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">iso_date</text>
+        <text x="396" y="180" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">pdfSha256</text>
+        <text x="604" y="180" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">sha256?</text>
+        <text x="396" y="200" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">sourceStatus</text>
+        <text x="604" y="200" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">enum</text>
+
+        <!-- 3. RepoLock -->
+        <rect x="40" y="340" width="240" height="116" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="40" y="340" width="240" height="40" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="40" y="372" width="240" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="40" y1="380" x2="280" y2="380" stroke="rgba(15,23,42,0.20)" stroke-width="1"/>
+        <text x="56" y="356" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">MUTEX</text>
+        <text x="56" y="372" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', sans-serif">RepoLock</text>
+        <text x="56" y="400" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># → dfe</text>
+        <text x="264" y="400" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">DfeCode</text>
+        <text x="56" y="420" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">→ runId</text>
+        <text x="264" y="420" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+        <text x="56" y="440" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">lockedAt</text>
+        <text x="264" y="440" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">datetime</text>
+
+        <!-- 4. ComplianceRun (FOCAL AGGREGATE ROOT) -->
+        <rect x="380" y="296" width="240" height="220" rx="6" fill="rgba(4,120,87,0.05)" stroke="#047857" stroke-width="1.2"/>
+        <rect x="380" y="296" width="240" height="40" rx="6" fill="rgba(4,120,87,0.10)"/>
+        <rect x="380" y="328" width="240" height="8" fill="rgba(4,120,87,0.10)"/>
+        <line x1="380" y1="336" x2="620" y2="336" stroke="rgba(4,120,87,0.40)" stroke-width="1"/>
+        <text x="396" y="312" fill="#047857" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">AGGREGATE ROOT</text>
+        <text x="396" y="328" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', sans-serif">ComplianceRun</text>
+        <text x="396" y="356" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># runId</text>
+        <text x="604" y="356" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+        <text x="396" y="376" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">→ dfe · ntId</text>
+        <text x="604" y="376" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">fk</text>
+        <text x="396" y="396" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">status</text>
+        <text x="604" y="396" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">RunStatus</text>
+        <text x="396" y="416" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">failedStep</text>
+        <text x="604" y="416" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">FailedStep?</text>
+        <text x="396" y="436" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">baseCommitSha</text>
+        <text x="604" y="436" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">sha1(40)?</text>
+        <text x="396" y="456" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">ncJsonPath</text>
+        <text x="604" y="456" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">rel_path?</text>
+        <text x="396" y="476" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">prUrl</text>
+        <text x="604" y="476" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">https_url?</text>
+        <text x="396" y="496" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">tokenUsage</text>
+        <text x="604" y="496" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">TokenUsage?</text>
+
+        <!-- 5. NcItem -->
+        <rect x="720" y="40" width="240" height="180" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="720" y="40" width="240" height="40" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="720" y="72" width="240" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="720" y1="80" x2="960" y2="80" stroke="rgba(15,23,42,0.20)" stroke-width="1"/>
+        <text x="736" y="56" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">VALUE OBJECT</text>
+        <text x="736" y="72" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', sans-serif">NcItem</text>
+        <text x="736" y="100" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># id</text>
+        <text x="944" y="100" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+        <text x="736" y="120" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">category</text>
+        <text x="944" y="120" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">5 categories</text>
+        <text x="736" y="140" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">decision</text>
+        <text x="944" y="140" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">APPROVE|SKIP|EDIT</text>
+        <text x="736" y="160" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">tagPath</text>
+        <text x="944" y="160" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string?</text>
+        <text x="736" y="180" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">targetPackage</text>
+        <text x="944" y="180" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">enum?</text>
+        <text x="736" y="200" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">diffKind</text>
+        <text x="944" y="200" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">enum?</text>
+
+        <!-- 6. NcDocument -->
+        <rect x="720" y="296" width="240" height="164" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+        <rect x="720" y="296" width="240" height="40" rx="6" fill="rgba(15,23,42,0.04)"/>
+        <rect x="720" y="328" width="240" height="8" fill="rgba(15,23,42,0.04)"/>
+        <line x1="720" y1="336" x2="960" y2="336" stroke="rgba(15,23,42,0.20)" stroke-width="1"/>
+        <text x="736" y="312" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ARTIFACT (JSON)</text>
+        <text x="736" y="328" fill="#0f172a" font-size="14" font-weight="600" font-family="'Geist', sans-serif">NcDocument</text>
+        <text x="736" y="356" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># nc_id</text>
+        <text x="944" y="356" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">string</text>
+        <text x="736" y="376" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">→ nt_ref</text>
+        <text x="944" y="376" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">NtRef + sha256</text>
+        <text x="736" y="396" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">base_commit_sha</text>
+        <text x="944" y="396" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">sha1(40)</text>
+        <text x="736" y="416" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">no_structural_gaps</text>
+        <text x="944" y="416" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">boolean</text>
+        <text x="736" y="436" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">confirmed_no_gaps</text>
+        <text x="944" y="436" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" text-anchor="end">boolean?</text>
+
+        <!-- LEGEND -->
+        <line x1="40" y1="556" x2="960" y2="556" stroke="rgba(15,23,42,0.10)" stroke-width="0.8"/>
+        <text x="40" y="576" fill="#475569" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="116" y="566" width="18" height="12" rx="3" fill="rgba(4,120,87,0.08)" stroke="#047857" stroke-width="1.2"/>
+        <text x="142" y="576" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Raiz agregada (ComplianceRun)</text>
+
+        <text x="352" y="576" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace"># pk</text>
+        <text x="388" y="576" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Chave primária</text>
+
+        <text x="500" y="576" fill="#0f172a" font-size="9" font-family="'Geist Mono', monospace">→ fk</text>
+        <text x="536" y="576" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Referência</text>
+
+        <text x="632" y="576" fill="#475569" font-size="9" font-family="'Geist Mono', monospace" font-weight="600">1 · N · 0..1 · 1..*</text>
+        <text x="752" y="576" fill="#475569" font-size="8.5" font-family="'Geist', sans-serif">Cardinalidade</text>
+      </svg>
+    </div>
+
+    <div class="cards">
+      <div class="card">
+        <div class="card-header"><span class="card-dot coral"></span><h3>Raiz Agregada &amp; Fonte Única da Verdade</h3></div>
+        <ul>
+          <li><code>ComplianceRun</code> liga uma <code>NtCatalogEntry</code> a um <code>DfeRepoEntry</code>, rastreando commit base, branch, tokens BYOK e PR.</li>
+          <li><code>NC-&lt;NT&gt;.json</code> é a fonte única da verdade em disco; o arquivo <code>.md</code> é um preview unidirecional gerado por <code>renderNcMarkdown</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-header"><span class="card-dot ink"></span><h3>Regras de Integridade de Domínio</h3></div>
+        <ul>
+          <li><code>RepoLock</code> garante exclusividade de escrita por DFe (1 trava ativa por repositório durante a Fase B).</li>
+          <li>Qualquer <code>NcItem</code> com categoria <code>SHARED_XML_PARSER_BLOCKER</code> e decisão diferente de <code>SKIP</code> impede <code>canApplyNc</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>NT Conformidade · SEF/MG</span>
+      <span>packages/core/src/domain/types.ts · nc/nc-service.ts</span>
+    </div>
+  </div>
+</body>
+</html>

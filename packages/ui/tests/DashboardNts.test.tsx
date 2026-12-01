@@ -146,8 +146,10 @@ describe('DashboardNts (CUJ 1)', () => {
 
     await user.click(await screen.findByRole('button', { name: /Sincronizar SVRS/i }));
     expect(await screen.findByText(/CTe: HTTP 503/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Importar NT Manual/i })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Importar NT Manual/i }));
+    await user.click(screen.getByRole('button', { name: /^NFe\b/i }));
+    await user.click(await screen.findByRole('button', { name: /Importar NT Manual/i }));
     await user.type(screen.getByLabelText(/Número NT/i), '2026.001');
     await user.type(screen.getByLabelText(/Versão NT/i), '1.00');
     await user.type(screen.getByLabelText(/Data Publicação/i), '19/11/2026');
