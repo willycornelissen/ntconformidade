@@ -49,6 +49,8 @@ export function createNtcBridge(ipcRenderer: IpcRendererLike): NtcDesktopApi {
   return Object.freeze<NtcDesktopApi>({
     syncSvrs: (req) => invokeChannel(ipcRenderer, 'ntc:sync-svrs', req),
     listNts: (req) => invokeChannel(ipcRenderer, 'ntc:list-nts', req),
+    viewNt: (req) => invokeChannel(ipcRenderer, 'ntc:view-nt', req),
+    openParser: (req) => invokeChannel(ipcRenderer, 'ntc:open-parser', req),
     importManualNt: (req) => invokeChannel(ipcRenderer, 'ntc:import-manual-nt', req),
     listRepos: () => invokeChannel(ipcRenderer, 'ntc:list-repos'),
     saveRepo: (repo) => invokeChannel(ipcRenderer, 'ntc:save-repo', repo),

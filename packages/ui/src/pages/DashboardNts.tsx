@@ -7,8 +7,9 @@ import type {
   NtcDesktopApi,
   SvrsDfeSyncResult,
 } from '@ntc/core';
-import { ALL_DFES, isDfeCode, toErrorMessage } from '../api/helpers.js';
+import { ALL_DFES, toErrorMessage } from '../api/helpers.js';
 import homeLogo from '../assets/home-logo.png';
+import { NtPdfViewerModal } from '../components/NtPdfViewerModal.js';
 
 export interface DashboardNtsProps {
   readonly api: NtcDesktopApi;
@@ -95,106 +96,6 @@ function groupEntriesByDfe(
   });
 }
 
-function ManualNtImportForm(props: {
-  readonly busy: boolean;
-  readonly dfe: DfeCode;
-  readonly ntNumber: string;
-  readonly ntVersion: string;
-  readonly publishedDate: string;
-  readonly pdfPath: string;
-  readonly xsdPath: string;
-  readonly onChangeDfe: (dfe: DfeCode) => void;
-  readonly onChangeNtNumber: (v: string) => void;
-  readonly onChangeNtVersion: (v: string) => void;
-  readonly onChangeDate: (v: string) => void;
-  readonly onChangePdfPath: (v: string) => void;
-  readonly onChangeXsdPath: (v: string) => void;
-  readonly onSubmit: (event: React.FormEvent) => void;
-}) {
-  return (
-    <form className="card" onSubmit={props.onSubmit}>
-      <h3>Importação Manual Offline (PDF + XSD)</h3>
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="manual-dfe">DFe</label>
-          <select
-            id="manual-dfe"
-            value={props.dfe}
-            disabled={props.busy}
-            onChange={(e) => {
-              if (isDfeCode(e.target.value)) {
-                props.onChangeDfe(e.target.value);
-              }
-            }}
-          >
-            {ALL_DFES.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="manual-nt-number">Número NT</label>
-          <input
-            id="manual-nt-number"
-            required
-            disabled={props.busy}
-            value={props.ntNumber}
-            onChange={(e) => props.onChangeNtNumber(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="manual-nt-version">Versão NT</label>
-          <input
-            id="manual-nt-version"
-            required
-            disabled={props.busy}
-            value={props.ntVersion}
-            onChange={(e) => props.onChangeNtVersion(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="manual-pub-date">Data Publicação</label>
-          <input
-            id="manual-pub-date"
-            required
-            disabled={props.busy}
-            value={props.publishedDate}
-            onChange={(e) => props.onChangeDate(e.target.value)}
-            placeholder="dd/MM/yyyy"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="manual-pdf-path">Caminho PDF</label>
-          <input
-            id="manual-pdf-path"
-            required
-            disabled={props.busy}
-            value={props.pdfPath}
-            onChange={(e) => props.onChangePdfPath(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="manual-xsd-path">Caminho XSD</label>
-          <input
-            id="manual-xsd-path"
-            required
-            disabled={props.busy}
-            value={props.xsdPath}
-            onChange={(e) => props.onChangeXsdPath(e.target.value)}
-          />
-        </div>
-      </div>
-      <div className="toolbar" style={{ marginTop: '0.75rem' }}>
-        <button type="submit" className="btn btn-primary" disabled={props.busy}>
-          Confirmar Importação
-        </button>
-      </div>
-    </form>
-  );
-}
-
 function DfeDocumentCardsGrid({
   groups,
   ncRunByNtId,
@@ -257,6 +158,7 @@ function NtCatalogTable({
   entries,
   ncRunByNtId,
   busy,
+  onViewNt,
   onCheckCompliance,
   onReviewNc,
 }: {
@@ -264,6 +166,7 @@ function NtCatalogTable({
   readonly entries: readonly NtCatalogEntry[];
   readonly ncRunByNtId: ReadonlyMap<string, ComplianceRun>;
   readonly busy: boolean;
+  readonly onViewNt: (entry: NtCatalogEntry) => void;
   readonly onCheckCompliance: (entry: NtCatalogEntry) => void;
   readonly onReviewNc: (entry: NtCatalogEntry, run: ComplianceRun) => void;
 }) {
@@ -314,37 +217,47 @@ function NtCatalogTable({
                   )}
                 </td>
                 <td>
-                  {ncRun ? (
-                    <div className="toolbar" style={{ gap: '0.5rem' }}>
+                  <div className="toolbar" style={{ gap: '0.5rem' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy || (!entry.pdfUrl && entry.sourceStatus === 'DISCOVERED')}
+                      onClick={() => onViewNt(entry)}
+                    >
+                      Visualizar NT
+                    </button>
+                    {ncRun ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busy}
+                          onClick={() => onReviewNc(entry, ncRun)}
+                        >
+                          Revisar NC
+                        </button>
+                        {(ncRun.status === 'FAILED' || ncRun.status === 'PR_OPENED') && (
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => onCheckCompliance(entry)}
+                          >
+                            Reverificar
+                          </button>
+                        )}
+                      </>
+                    ) : (
                       <button
                         type="button"
                         className="btn btn-primary"
                         disabled={busy}
-                        onClick={() => onReviewNc(entry, ncRun)}
+                        onClick={() => onCheckCompliance(entry)}
                       >
-                        Revisar NC
+                        Verificar conformidade
                       </button>
-                      {(ncRun.status === 'FAILED' || ncRun.status === 'PR_OPENED') && (
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={busy}
-                          onClick={() => onCheckCompliance(entry)}
-                        >
-                          Reverificar
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={busy}
-                      onClick={() => onCheckCompliance(entry)}
-                    >
-                      Verificar conformidade
-                    </button>
-                  )}
+                    )}
+                  </div>
                 </td>
               </tr>
             );
@@ -364,20 +277,16 @@ export function DashboardNts({
   const [entries, setEntries] = useState<readonly NtCatalogEntry[]>([]);
   const [runs, setRuns] = useState<readonly ComplianceRun[]>([]);
   const [syncResults, setSyncResults] = useState<readonly SvrsDfeSyncResult[]>([]);
-  const [manualXsdMap, setManualXsdMap] = useState<Readonly<Record<string, string>>>({});
   const [selectedDfe, setSelectedDfe] = useState<DfeCode | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const [showManualForm, setShowManualForm] = useState(false);
-  const [manualDfe, setManualDfe] = useState<DfeCode>('NFe');
-  const [manualNtNumber, setManualNtNumber] = useState('');
-  const [manualNtVersion, setManualNtVersion] = useState('');
-  const [manualDate, setManualDate] = useState('');
-  const [manualPdfPath, setManualPdfPath] = useState('');
-  const [manualXsdPath, setManualXsdPath] = useState('');
+  const [viewingNt, setViewingNt] = useState<{
+    readonly entry: NtCatalogEntry;
+    readonly pdfPath: string;
+    readonly pdfBase64: string;
+  } | null>(null);
 
   const isMountedRef = useRef(true);
   const requestSeqRef = useRef(0);
@@ -386,7 +295,7 @@ export function DashboardNts({
     if (homeResetKey !== undefined && homeResetKey > 0) {
       setSelectedDfe(null);
       setSearchQuery('');
-      setShowManualForm(false);
+      setViewingNt(null);
     }
   }, [homeResetKey]);
 
@@ -476,35 +385,38 @@ export function DashboardNts({
     }
   }
 
-  async function handleManualImport(event: React.FormEvent): Promise<void> {
-    event.preventDefault();
+  async function handleOpenParser(dfe: DfeCode): Promise<void> {
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
     try {
-      const imported = await api.importManualNt({
-        dfe: manualDfe,
-        ntNumber: manualNtNumber,
-        ntVersion: manualNtVersion,
-        publishedDate: manualDate,
-        pdfSourcePath: manualPdfPath,
-        xsdSourcePath: manualXsdPath,
-      });
-      if (!isMountedRef.current) {
-        return;
-      }
-      setManualXsdMap((prev) => ({ ...prev, [imported.entry.id]: imported.xsdDir }));
-      await refreshCached();
+      const result = await api.openParser({ dfe });
       if (isMountedRef.current) {
-        const importedLabel = `NT ${manualNtNumber} v${manualNtVersion} importada manualmente.`;
-        setShowManualForm(false);
-        setSelectedDfe(imported.entry.dfe);
-        setManualNtNumber('');
-        setManualNtVersion('');
-        setManualDate('');
-        setManualPdfPath('');
-        setManualXsdPath('');
-        setStatusMessage(importedLabel);
+        setStatusMessage(`Repositório do parser (${result.dfe}) aberto: ${result.url}`);
+      }
+    } catch (err: unknown) {
+      if (isMountedRef.current) {
+        setErrorMessage(toErrorMessage(err));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setBusy(false);
+      }
+    }
+  }
+
+  async function handleViewNt(entry: NtCatalogEntry): Promise<void> {
+    setBusy(true);
+    setStatusMessage(null);
+    setErrorMessage(null);
+    try {
+      const view = await api.viewNt({ ntId: entry.id });
+      if (isMountedRef.current) {
+        if (view.pdfBase64) {
+          setViewingNt({ entry, pdfPath: view.pdfPath, pdfBase64: view.pdfBase64 });
+        } else {
+          setStatusMessage(`NT ${entry.ntNumber} v${entry.ntVersion} aberta para visualização.`);
+        }
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
@@ -528,7 +440,7 @@ export function DashboardNts({
         byokConfig,
       });
       if (isMountedRef.current) {
-        onDraftReady(draft.run.runId, draft.xsdDir || manualXsdMap[entry.id] || '');
+        onDraftReady(draft.run.runId, draft.xsdDir || '');
       }
     } catch (err: unknown) {
       if (isMountedRef.current) {
@@ -557,25 +469,27 @@ export function DashboardNts({
       </div>
 
       <div className="home-toolbar-actions">
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={busy}
-          onClick={() => {
-            void handleSyncSvrs();
-          }}
-        >
-          Sincronizar SVRS
-        </button>
-        {selectedDfe && (
+        {selectedDfe ? (
           <button
             type="button"
-            className="btn"
+            className="btn btn-primary"
             disabled={busy}
-            aria-expanded={showManualForm}
-            onClick={() => setShowManualForm((prev) => !prev)}
+            onClick={() => {
+              void handleOpenParser(selectedDfe);
+            }}
           >
-            Importar NT Manual
+            Abrir Parser
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => {
+              void handleSyncSvrs();
+            }}
+          >
+            Sincronizar SVRS
           </button>
         )}
       </div>
@@ -603,26 +517,6 @@ export function DashboardNts({
           ))}
         </div>
       )}
-      {selectedDfe && showManualForm && (
-        <ManualNtImportForm
-          busy={busy}
-          dfe={manualDfe}
-          ntNumber={manualNtNumber}
-          ntVersion={manualNtVersion}
-          publishedDate={manualDate}
-          pdfPath={manualPdfPath}
-          xsdPath={manualXsdPath}
-          onChangeDfe={setManualDfe}
-          onChangeNtNumber={setManualNtNumber}
-          onChangeNtVersion={setManualNtVersion}
-          onChangeDate={setManualDate}
-          onChangePdfPath={setManualPdfPath}
-          onChangeXsdPath={setManualXsdPath}
-          onSubmit={(e) => {
-            void handleManualImport(e);
-          }}
-        />
-      )}
     </>
   );
 
@@ -638,7 +532,6 @@ export function DashboardNts({
             onClick={() => {
               setSelectedDfe(null);
               setSearchQuery('');
-              setShowManualForm(false);
             }}
           >
             Voltar à Tela Inicial
@@ -653,13 +546,24 @@ export function DashboardNts({
           entries={selectedDfeEntries}
           ncRunByNtId={ncRunByNtId}
           busy={busy}
+          onViewNt={(entry) => {
+            void handleViewNt(entry);
+          }}
           onCheckCompliance={(entry) => {
             void handleCheckCompliance(entry);
           }}
-          onReviewNc={(entry, run) => {
-            onDraftReady(run.runId, manualXsdMap[entry.id] || '');
+          onReviewNc={(_entry, run) => {
+            onDraftReady(run.runId, '');
           }}
         />
+        {viewingNt && (
+          <NtPdfViewerModal
+            title={`NT ${viewingNt.entry.ntNumber} v${viewingNt.entry.ntVersion} (${viewingNt.entry.dfe})`}
+            pdfBase64={viewingNt.pdfBase64}
+            pdfPath={viewingNt.pdfPath}
+            onClose={() => setViewingNt(null)}
+          />
+        )}
       </section>
     );
   }
@@ -692,8 +596,6 @@ export function DashboardNts({
           busy={busy}
           onSelectDfe={(dfe) => {
             setSelectedDfe(dfe);
-            setManualDfe(dfe);
-            setShowManualForm(false);
             setSearchQuery('');
           }}
         />

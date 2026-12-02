@@ -116,6 +116,23 @@ export function buildMainWindowOptions(preloadPath: string): {
   };
 }
 
+/** Validates that an external URL uses HTTPS without embedded credentials before delegating to the OS browser. */
+export async function openValidatedExternalUrl(
+  targetUrl: string,
+  openExternalFn: (url: string) => Promise<void>,
+): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new Error('URL externa inválida');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error('Somente URLs HTTPS sem credenciais podem ser abertas');
+  }
+  await openExternalFn(parsed.toString());
+}
+
 /** Validates whether a top-level renderer navigation URL matches the bundled UI HTML file or loopback dev origin. */
 export function isAllowedNavigationUrl(
   targetUrl: string,
@@ -297,7 +314,8 @@ export function configureLinuxGpuAcceleration(options: {
 
 /** Boots Electron BrowserWindow, SQLite WAL database, SafeStorage vault, CSP, and IPC channels. */
 export async function bootstrapDesktopApp(): Promise<void> {
-  const { app, BrowserWindow, ipcMain, Menu, net, safeStorage, session } = await import('electron');
+  const { app, BrowserWindow, ipcMain, Menu, net, safeStorage, session, shell } =
+    await import('electron');
   configureLinuxGpuAcceleration({
     platform: process.platform,
     env: process.env,
@@ -386,6 +404,8 @@ export async function bootstrapDesktopApp(): Promise<void> {
           mainWindow.webContents.send(IPC_CHANNELS.RUN_PROGRESS, event);
         }
       },
+      openExternalUrl: (targetUrl) =>
+        openValidatedExternalUrl(targetUrl, (url) => shell.openExternal(url)),
     });
     controller.register(ipcMain);
 

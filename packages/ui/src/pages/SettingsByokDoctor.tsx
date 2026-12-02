@@ -806,6 +806,7 @@ export function SettingsByokDoctor({
       if (isMountedRef.current) {
         setCopilotTestResult(result);
       }
+      await loadCopilotModels(normalizedConfig).catch(() => undefined);
     } catch (err: unknown) {
       if (isMountedRef.current) {
         setErrorMessage(toErrorMessage(err));

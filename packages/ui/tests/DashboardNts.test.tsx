@@ -107,33 +107,22 @@ describe('DashboardNts (CUJ 1)', () => {
     expect(screen.getByRole('button', { name: /^NFCe\b/i })).toBeInTheDocument();
   });
 
-  it('UI-DN-02: isolates per-DFe SVRS sync errors and imports manual PDF+XSD pair cleanly', async () => {
+  it('UI-DN-02: syncs SVRS on home screen, isolates per-DFe errors, omits manual import, and opens Gitea parser repo in DFe view', async () => {
     const user = userEvent.setup();
-    const importManualNt = vi.fn(async (req) => ({
-      entry: {
-        id: `${req.dfe}:${req.ntNumber}:${req.ntVersion}`,
-        dfe: req.dfe,
-        ntNumber: req.ntNumber,
-        ntVersion: req.ntVersion,
-        publishedDate: '2026-11-19',
-        homologDate: null,
-        prodDate: null,
-        pdfUrl: null,
-        xsdUrl: null,
-        pdfSha256: 'b'.repeat(64),
-        sourceStatus: 'MANUAL' as const,
-        fetchedAt: '2026-11-19T12:00:00.000Z',
-      },
-      xsdDir: '/tmp/cache/xsd',
+    const syncSvrs = vi.fn(async () => [
+      { dfe: 'NFe' as const, entries: [...SAMPLE_NTS], groups: [], error: null },
+      { dfe: 'CTe' as const, entries: [], groups: [], error: 'HTTP 503 no portal SVRS' },
+    ]);
+    const openParser = vi.fn(async (req: { readonly dfe: 'NFe' }) => ({
+      dfe: req.dfe,
+      url: 'https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/nfe-parser',
+      opened: true,
     }));
 
     const api = makeMockApi({
       listNts: vi.fn(async () => [...SAMPLE_NTS]),
-      syncSvrs: vi.fn(async () => [
-        { dfe: 'NFe' as const, entries: [...SAMPLE_NTS], groups: [], error: null },
-        { dfe: 'CTe' as const, entries: [], groups: [], error: 'HTTP 503 no portal SVRS' },
-      ]),
-      importManualNt,
+      syncSvrs,
+      openParser,
     });
 
     render(
@@ -144,27 +133,24 @@ describe('DashboardNts (CUJ 1)', () => {
       />,
     );
 
-    await user.click(await screen.findByRole('button', { name: /Sincronizar SVRS/i }));
-    expect(await screen.findByText(/CTe: HTTP 503/i)).toBeInTheDocument();
+    await screen.findByRole('button', { name: /^NFe\b/i });
     expect(screen.queryByRole('button', { name: /Importar NT Manual/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Abrir Parser/i })).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: /Sincronizar SVRS/i }));
+    expect(syncSvrs).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Sincronização SVRS concluída\./i)).toBeInTheDocument();
+    expect(await screen.findByText(/CTe: HTTP 503/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^NFe\b/i }));
-    await user.click(await screen.findByRole('button', { name: /Importar NT Manual/i }));
-    await user.type(screen.getByLabelText(/Número NT/i), '2026.001');
-    await user.type(screen.getByLabelText(/Versão NT/i), '1.00');
-    await user.type(screen.getByLabelText(/Data Publicação/i), '19/11/2026');
-    await user.type(screen.getByLabelText(/Caminho PDF/i), '/tmp/nt.pdf');
-    await user.type(screen.getByLabelText(/Caminho XSD/i), '/tmp/xsd.zip');
-    await user.click(screen.getByRole('button', { name: /Confirmar Importação/i }));
+    expect(screen.queryByRole('button', { name: /Sincronizar SVRS/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Importar NT Manual/i })).not.toBeInTheDocument();
 
-    expect(importManualNt).toHaveBeenCalledWith(
-      expect.objectContaining({
-        ntNumber: '2026.001',
-        ntVersion: '1.00',
-        pdfSourcePath: '/tmp/nt.pdf',
-        xsdSourcePath: '/tmp/xsd.zip',
-      }),
-    );
+    await user.click(await screen.findByRole('button', { name: /Abrir Parser/i }));
+    expect(openParser).toHaveBeenCalledWith({ dfe: 'NFe' });
+    expect(
+      await screen.findByText(/Repositório do parser \(NFe\) aberto: https:\/\/gitea\.apps\.ticio\.fazenda\.mg\.gov\.br\/Integracao\/nfe-parser/i),
+    ).toBeInTheDocument();
   });
 
   it('UI-DN-03: triggers checkCompliance after selecting a DFe card and forwards draft to parent', async () => {
@@ -351,5 +337,95 @@ describe('DashboardNts (CUJ 1)', () => {
 
     const recheckBtn = screen.getByRole('button', { name: /^Reverificar$/i });
     expect(recheckBtn).toBeInTheDocument();
+  });
+
+  it('UI-DN-06: renders "Visualizar NT" before "Revisar NC" in each NT row and opens the in-app PDF viewer', async () => {
+    const user = userEvent.setup();
+    const buildMinimalPdfBase64 = (): string => {
+      const objs: string[] = [];
+      const offsets: number[] = [];
+      let content = '%PDF-1.4\n';
+      const addObj = (id: number, body: string): void => {
+        offsets[id] = content.length;
+        const entry = `${id} 0 obj\n${body}\nendobj\n`;
+        objs.push(entry);
+        content += entry;
+      };
+      addObj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+      addObj(2, '<< /Type /Pages /Kids [4 0 R] /Count 1 >>');
+      addObj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+      const stream = 'BT /F1 11 Tf 40 760 Td (NT 2025.002 Conteudo PDF) Tj ET';
+      addObj(
+        4,
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+      );
+      addObj(5, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+      const xrefOffset = content.length;
+      content += 'xref\n0 6\n0000000000 65535 f \n';
+      for (let i = 1; i <= 5; i += 1) {
+        content += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+      }
+      content += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+      return globalThis.btoa(content);
+    };
+    const samplePdfBase64 = buildMinimalPdfBase64();
+    const viewNt = vi.fn(async (req: { readonly ntId: string }) => ({
+      ntId: req.ntId,
+      pdfPath: '/tmp/nt.pdf',
+      pdfBase64: samplePdfBase64,
+    }));
+
+    const api = makeMockApi({
+      listNts: vi.fn(async () => [SAMPLE_NTS[0]!, SAMPLE_NTS[1]!]),
+      listRuns: vi.fn(async () => [
+        {
+          runId: 'run-review-1',
+          dfe: 'NFe' as const,
+          ntId: 'NFe:2025.002:1.30',
+          status: 'DRAFT' as const,
+          failedStep: null,
+          errorMessage: null,
+          operatorName: 'Op',
+          provider: 'gemini' as const,
+          modelId: 'gemini-2.5-pro',
+          baseCommitSha: '1'.repeat(40),
+          branchName: null,
+          ncJsonPath: 'NFe/NC-2025.002-v1.30.json',
+          prUrl: null,
+          tokenUsage: null,
+          createdAt: '2026-11-19T12:00:00.000Z',
+          updatedAt: '2026-11-19T12:00:00.000Z',
+        },
+      ]),
+      viewNt,
+    });
+
+    render(
+      <DashboardNts
+        api={api}
+        byokConfig={{ provider: 'gemini', modelId: 'gemini-2.5-pro', operatorName: 'Op', secretKeyRef: 'ntc:llm:gemini' }}
+        onDraftReady={() => undefined}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: /^NFe\b/i }));
+
+    const row2025 = screen.getAllByRole('row').find((r) => r.textContent?.includes('2025.002'));
+    expect(row2025).toBeDefined();
+    const rowButtons = Array.from(row2025!.querySelectorAll('button')).map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(rowButtons).toEqual(['Visualizar NT', 'Revisar NC']);
+
+    await user.click(row2025!.querySelector('button')!);
+    expect(viewNt).toHaveBeenCalledWith({ ntId: 'NFe:2025.002:1.30' });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(/NT 2025\.002 v1\.30 \(NFe\)/i);
+    expect(await screen.findByText(/NT 2025\.002 Conteudo PDF/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Abrir no leitor do sistema/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Fechar$/i }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

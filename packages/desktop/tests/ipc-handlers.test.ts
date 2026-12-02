@@ -920,4 +920,181 @@ function buildMinimalValidPdf(text: string): Buffer {
 
     db.close();
   });
+
+  it('IPC-11: viewNt opens cached NT PDF offline and downloads SVRS PDF when cache is absent', async () => {
+    const dir = createTempDir();
+    const db = openDatabase(path.join(dir, 'ntc.sqlite'));
+    db.seedDefaultRepos([
+      {
+        dfe: 'NFe',
+        repoSlug: 'nfe-parser',
+        giteaUrl: 'https://gitea.local/Integracao/nfe-parser.git',
+        baseBranch: 'main',
+        basePackage: 'br.gov.mg.fazenda.nfeparser',
+        domainPackage: 'br.gov.mg.fazenda.nfeparser.nfe',
+        mapperPackage: 'br.gov.mg.fazenda.nfeparser.mapper',
+        tablePackage: 'br.gov.mg.fazenda.nfeparser.table',
+        parserPackage: 'br.gov.mg.fazenda.nfeparser.parser',
+        utilPackage: null,
+        tagPrefix: 'NFE',
+        svrsRelativePath: '/Nfe/Documentos',
+        baselineNt: null,
+      },
+    ]);
+
+    const cachedEntry: NtCatalogEntry = {
+      id: 'NFe:2025.002:1.30',
+      dfe: 'NFe',
+      ntNumber: '2025.002',
+      ntVersion: '1.30',
+      publishedDate: '2025-10-15',
+      homologDate: null,
+      prodDate: null,
+      pdfUrl: 'https://dfe-portal.svrs.rs.gov.br/Nfe/NT2025_002.pdf',
+      xsdUrl: null,
+      pdfSha256: null,
+      sourceStatus: 'DOWNLOADED',
+      fetchedAt: '2026-12-01T10:00:00.000Z',
+    };
+    const remoteEntry: NtCatalogEntry = {
+      id: 'NFe:2026.008:1.01',
+      dfe: 'NFe',
+      ntNumber: '2026.008',
+      ntVersion: '1.01',
+      publishedDate: '2026-11-20',
+      homologDate: null,
+      prodDate: null,
+      pdfUrl: 'https://dfe-portal.svrs.rs.gov.br/Nfe/NT2026_008.pdf',
+      xsdUrl: null,
+      pdfSha256: null,
+      sourceStatus: 'DISCOVERED',
+      fetchedAt: '2026-12-01T10:00:00.000Z',
+    };
+    const unavailableEntry: NtCatalogEntry = {
+      id: 'NFe:2026.099:1.00',
+      dfe: 'NFe',
+      ntNumber: '2026.099',
+      ntVersion: '1.00',
+      publishedDate: '2026-11-25',
+      homologDate: null,
+      prodDate: null,
+      pdfUrl: null,
+      xsdUrl: null,
+      pdfSha256: null,
+      sourceStatus: 'DISCOVERED',
+      fetchedAt: '2026-12-01T10:00:00.000Z',
+    };
+    db.upsertNtCatalogEntries([cachedEntry, remoteEntry, unavailableEntry]);
+
+    const cachedPdfDir = path.join(dir, 'cache', 'svrs', 'NFe', '2025.002_1.30');
+    mkdirSync(cachedPdfDir, { recursive: true });
+    const cachedPdfPath = path.join(cachedPdfDir, 'nt.pdf');
+    writeFileSync(cachedPdfPath, '%PDF-1.4\ncached\n%%EOF\n', 'utf8');
+
+    const fetchFn = vi.fn(async () => new Response(Buffer.from('%PDF-1.4\nremote\n%%EOF\n'), { status: 200 }));
+
+    const controller = createDesktopIpcController({
+      db,
+      secretStore: new SafeStorageSecretStore({
+        vaultFilePath: path.join(dir, 'secrets.enc.json'),
+        backend: {
+          isEncryptionAvailable: () => true,
+          encryptString: (v) => Buffer.from(v, 'utf8'),
+          decryptString: (b) => b.toString('utf8'),
+        },
+      }),
+      dataDir: dir,
+      oracleJarPath: '/opt/xsd-oracle.jar',
+      allowedSenderOrigins: ['file:///app/'],
+      fetchFn,
+      emitProgress: () => undefined,
+    });
+    const trusted: IpcMainEventLike = { senderFrame: { url: 'file:///app/index.html' } };
+
+    // 1. Cached PDF returns base64 offline without calling fetchFn
+    const offlineView = await controller.dispatch(IPC_CHANNELS.VIEW_NT, trusted, {
+      ntId: cachedEntry.id,
+    });
+    expect(offlineView).toEqual({
+      ntId: cachedEntry.id,
+      pdfPath: cachedPdfPath,
+      pdfBase64: Buffer.from('%PDF-1.4\ncached\n%%EOF\n', 'utf8').toString('base64'),
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    // 2. Uncached PDF with pdfUrl downloads into cache and returns base64
+    const remoteView = (await controller.dispatch(IPC_CHANNELS.VIEW_NT, trusted, {
+      ntId: remoteEntry.id,
+    })) as { ntId: string; pdfPath: string; pdfBase64: string };
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(remoteView.pdfPath).toBe(path.join(dir, 'cache', 'svrs', 'NFe', '2026.008_1.01', 'nt.pdf'));
+    expect(remoteView.pdfBase64).toBe(
+      Buffer.from('%PDF-1.4\nremote\n%%EOF\n', 'utf8').toString('base64'),
+    );
+
+    // 3. Entry without cached PDF or pdfUrl throws actionable message
+    await expect(
+      controller.dispatch(IPC_CHANNELS.VIEW_NT, trusted, { ntId: unavailableEntry.id }),
+    ).rejects.toThrow(/PDF não disponível/i);
+
+    db.close();
+  });
+
+  it('IPC-12: openParser opens normalized Gitea repository HTTPS URL for the selected DFe', async () => {
+    const dir = createTempDir();
+    const db = openDatabase(path.join(dir, 'ntc.sqlite'));
+    db.seedDefaultRepos([
+      {
+        dfe: 'NFe',
+        repoSlug: 'nfe-parser',
+        giteaUrl: 'https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/nfe-parser.git',
+        baseBranch: 'main',
+        basePackage: 'br.gov.mg.fazenda.nfeparser',
+        domainPackage: 'br.gov.mg.fazenda.nfeparser.nfe',
+        mapperPackage: 'br.gov.mg.fazenda.nfeparser.mapper',
+        tablePackage: 'br.gov.mg.fazenda.nfeparser.table',
+        parserPackage: 'br.gov.mg.fazenda.nfeparser.parser',
+        utilPackage: null,
+        tagPrefix: 'NFE',
+        svrsRelativePath: '/Nfe/Documentos',
+        baselineNt: null,
+      },
+    ]);
+
+    const openExternalUrl = vi.fn(async () => undefined);
+    const controller = createDesktopIpcController({
+      db,
+      secretStore: new SafeStorageSecretStore({
+        vaultFilePath: path.join(dir, 'secrets.enc.json'),
+        backend: {
+          isEncryptionAvailable: () => true,
+          encryptString: (v) => Buffer.from(v, 'utf8'),
+          decryptString: (b) => b.toString('utf8'),
+        },
+      }),
+      dataDir: dir,
+      oracleJarPath: '/opt/xsd-oracle.jar',
+      allowedSenderOrigins: ['file:///app/'],
+      emitProgress: () => undefined,
+      openExternalUrl,
+    });
+    const trusted: IpcMainEventLike = { senderFrame: { url: 'file:///app/index.html' } };
+
+    const res = await controller.dispatch(IPC_CHANNELS.OPEN_PARSER, trusted, { dfe: 'NFe' });
+    expect(res).toEqual({
+      dfe: 'NFe',
+      url: 'https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/nfe-parser',
+      opened: true,
+    });
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/nfe-parser',
+      'Parser NFe — nfe-parser',
+    );
+
+    await expect(
+      controller.dispatch(IPC_CHANNELS.OPEN_PARSER, trusted, { dfe: 'BPe' }),
+    ).rejects.toThrow(/não configurado/i);
+
+    db.close();
+  });
 });

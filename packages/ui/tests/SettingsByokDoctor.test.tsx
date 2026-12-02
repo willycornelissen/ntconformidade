@@ -158,6 +158,7 @@ describe('SettingsByokDoctor', () => {
   it('UI-SD-03: completes Copilot OAuth Device login, refreshes subscription models, and runs Copilot & Gitea connection tests', async () => {
     const user = userEvent.setup();
     let copilotConfigured = false;
+    let remainingQuota = 250;
     let pollCalls = 0;
 
     const saveByokConfig = vi.fn(async (cfg: ByokConfig) => cfg);
@@ -183,20 +184,36 @@ describe('SettingsByokDoctor', () => {
       ],
       source: copilotConfigured ? ('subscription' as const) : ('curated' as const),
       warning: null,
+      ...(copilotConfigured
+        ? {
+            quota: {
+              plan: 'individual',
+              premiumInteractions: {
+                entitlement: 300,
+                remaining: remainingQuota,
+                percentRemaining: Math.round((remainingQuota / 300) * 100),
+                unlimited: false,
+              },
+            },
+          }
+        : {}),
     }));
-    const testCopilot = vi.fn(async () => ({
-      ok: true,
-      target: 'github-copilot' as const,
-      checkedAt: '2026-11-27T12:00:00.000Z',
-      latencyMs: 120,
-      summary: 'GitHub Copilot operacional (gpt-4o)',
-      details: 'Endpoint: https://api.githubcopilot.com | Tokens: 18',
-      steps: [
-        { name: 'Credencial no cofre', ok: true, message: 'OK' },
-        { name: 'Sessão assinatura Copilot', ok: true, message: 'Sessão Copilot ativa' },
-        { name: 'Inferência no modelo gpt-4o', ok: true, message: 'Modelo respondeu (18 tokens)' },
-      ],
-    }));
+    const testCopilot = vi.fn(async () => {
+      remainingQuota -= 1;
+      return {
+        ok: true,
+        target: 'github-copilot' as const,
+        checkedAt: '2026-11-27T12:00:00.000Z',
+        latencyMs: 120,
+        summary: 'GitHub Copilot operacional (gpt-4o)',
+        details: 'Endpoint: https://api.githubcopilot.com | Tokens: 18',
+        steps: [
+          { name: 'Credencial no cofre', ok: true, message: 'OK' },
+          { name: 'Sessão assinatura Copilot', ok: true, message: 'Sessão Copilot ativa' },
+          { name: 'Inferência no modelo gpt-4o', ok: true, message: 'Modelo respondeu (18 tokens)' },
+        ],
+      };
+    });
     const testGitea = vi.fn(async () => ({
       ok: false,
       target: 'gitea' as const,
@@ -255,6 +272,7 @@ describe('SettingsByokDoctor', () => {
     await user.click(screen.getByRole('button', { name: /Testar LLM GitHub Copilot/i }));
     expect(testCopilot).toHaveBeenCalledWith({ byokConfig: copilotConfig });
     expect(await screen.findByText(/GitHub Copilot operacional \(gpt-4o\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/249\/300 restantes/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Testar Conexão Gitea/i }));
     expect(testGitea).toHaveBeenCalledWith({

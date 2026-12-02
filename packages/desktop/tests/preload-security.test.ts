@@ -10,6 +10,7 @@ import {
   configureLinuxKeyringBackend,
   ensureNtcDataDirectories,
   isAllowedNavigationUrl,
+  openValidatedExternalUrl,
   resolveDefaultWorkspaceDataDir,
   resolveDevServerUrl,
   resolveNtcDataDir,
@@ -45,6 +46,8 @@ describe('Preload Bridge & Electron BrowserWindow Security', () => {
     const expectedMethods = [
       'syncSvrs',
       'listNts',
+      'viewNt',
+      'openParser',
       'importManualNt',
       'listRepos',
       'saveRepo',
@@ -116,7 +119,7 @@ describe('Preload Bridge & Electron BrowserWindow Security', () => {
     expect(listeners.has(IPC_CHANNELS.RUN_PROGRESS)).toBe(false);
   });
 
-  it('PL-03: enforces hardened webPreferences, CSP directives, packaged overrides, and blocks URL bypasses', () => {
+  it('PL-03: enforces hardened webPreferences, CSP directives, packaged overrides, and blocks URL bypasses', async () => {
     const prefs = buildHardenedWebPreferences('/opt/app/preload/preload.cjs');
     expect(prefs.contextIsolation).toBe(true);
     expect(prefs.nodeIntegration).toBe(false);
@@ -241,5 +244,20 @@ describe('Preload Bridge & Electron BrowserWindow Security', () => {
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
+
+    const openedUrls: string[] = [];
+    await openValidatedExternalUrl('https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/nfe-parser', async (u) => {
+      openedUrls.push(u);
+    });
+    expect(openedUrls).toEqual(['https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/nfe-parser']);
+    await expect(
+      openValidatedExternalUrl('http://gitea.local/Integracao/nfe-parser', async () => undefined),
+    ).rejects.toThrow(/HTTPS/i);
+    await expect(
+      openValidatedExternalUrl('file:///etc/passwd', async () => undefined),
+    ).rejects.toThrow(/HTTPS/i);
+    await expect(
+      openValidatedExternalUrl('https://user:pass@gitea.local/repo', async () => undefined),
+    ).rejects.toThrow(/HTTPS/i);
   });
 });

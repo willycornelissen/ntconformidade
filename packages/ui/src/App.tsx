@@ -58,6 +58,26 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
     }
   }, []);
 
+  const refreshCopilotQuota = useCallback(
+    async (config: ByokConfig): Promise<void> => {
+      const effectiveConfig = normalizeCopilotByokConfig(config);
+      try {
+        const modelsRes = await baseApi.listCopilotModels({
+          ...(effectiveConfig.endpointUrl ? { endpointUrl: effectiveConfig.endpointUrl } : {}),
+          ...(effectiveConfig.enterpriseSlug
+            ? { enterpriseSlug: effectiveConfig.enterpriseSlug }
+            : {}),
+        });
+        if (isMountedRef.current) {
+          setCopilotModelsResult(modelsRes);
+        }
+      } catch {
+        // Keep existing quota snapshot when background refresh fails.
+      }
+    },
+    [baseApi],
+  );
+
   const api = useMemo<NtcDesktopApi>(() => {
     function withClear<TArgs extends readonly unknown[], TResult>(
       fn: (...args: TArgs) => Promise<TResult>,
@@ -69,18 +89,32 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
       };
     }
 
+    function withQuotaRefresh<TReq extends { readonly byokConfig: ByokConfig }, TRes>(
+      fn: (req: TReq) => Promise<TRes>,
+    ): (req: TReq) => Promise<TRes> {
+      return withClear(
+        (req: TReq) =>
+          fn(req).finally(() => {
+            void refreshCopilotQuota(req.byokConfig);
+          }),
+        true,
+      );
+    }
+
     return Object.freeze<NtcDesktopApi>({
       syncSvrs: withClear((req) => baseApi.syncSvrs(req)),
       listNts: (req) => baseApi.listNts(req),
+      viewNt: withClear((req) => baseApi.viewNt(req)),
+      openParser: withClear((req) => baseApi.openParser(req)),
       importManualNt: withClear((req) => baseApi.importManualNt(req)),
       listRepos: () => baseApi.listRepos(),
       saveRepo: withClear((repo) => baseApi.saveRepo(repo)),
       listRuns: (req) => baseApi.listRuns(req),
       runDoctor: withClear((req) => baseApi.runDoctor(req)),
-      checkCompliance: withClear((req) => baseApi.checkCompliance(req), true),
+      checkCompliance: withQuotaRefresh((req) => baseApi.checkCompliance(req)),
       getNc: (req) => baseApi.getNc(req),
       saveNc: withClear((req) => baseApi.saveNc(req)),
-      applyNc: withClear((req) => baseApi.applyNc(req), true),
+      applyNc: withQuotaRefresh((req) => baseApi.applyNc(req)),
       getPendingGate: (req) => baseApi.getPendingGate(req),
       confirmPreBuildDiff: withClear((req) => baseApi.confirmPreBuildDiff(req)),
       openPr: withClear((req) => baseApi.openPr(req)),
@@ -95,7 +129,7 @@ export function App({ api: injectedApi }: { readonly api?: NtcDesktopApi }) {
       testGitea: withClear((req) => baseApi.testGitea(req)),
       onRunProgress: (listener) => baseApi.onRunProgress(listener),
     });
-  }, [baseApi, clearIdleProgressBanner]);
+  }, [baseApi, clearIdleProgressBanner, refreshCopilotQuota]);
 
   useEffect(() => {
     isMountedRef.current = true;

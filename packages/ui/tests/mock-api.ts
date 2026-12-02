@@ -6,6 +6,12 @@ export function makeMockApi(overrides: Partial<NtcDesktopApi> = {}): NtcDesktopA
   return {
     syncSvrs: vi.fn(async () => []),
     listNts: vi.fn(async () => []),
+    viewNt: vi.fn(async (req) => ({ ntId: req.ntId, pdfPath: '/tmp/nt.pdf', pdfBase64: 'JVBERi0xLjQK' })),
+    openParser: vi.fn(async (req) => ({
+      dfe: req.dfe,
+      url: `https://gitea.apps.ticio.fazenda.mg.gov.br/Integracao/${req.dfe.toLowerCase()}-parser`,
+      opened: true,
+    })),
     importManualNt: vi.fn(async () => {
       throw new Error('not mocked');
     }),

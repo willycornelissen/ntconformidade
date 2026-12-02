@@ -619,4 +619,122 @@ describe('App Shell & Typed IPC Client', () => {
     await user.click(screen.getByRole('button', { name: /Fechar aviso/i }));
     expect(screen.queryByText(/Erro temporário de rede/i)).not.toBeInTheDocument();
   });
+
+  it('UI-10: automatically refreshes Copilot quota on the BYOK button after checkCompliance and applyNc', async () => {
+    const user = userEvent.setup();
+    let remaining = 240;
+    const baseRun = {
+      runId: 'run-quota-1',
+      dfe: 'NFe' as const,
+      ntId: 'NFe:2025.002:1.30',
+      status: 'DRAFT' as const,
+      failedStep: null,
+      errorMessage: null,
+      operatorName: 'Willy',
+      provider: 'github-copilot' as const,
+      modelId: 'gpt-4.1',
+      baseCommitSha: '1'.repeat(40),
+      branchName: null,
+      ncJsonPath: 'NFe/NC.json',
+      prUrl: null,
+      tokenUsage: null,
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+    const baseNc = {
+      nc_id: 'NC-QUOTA-1',
+      nt_ref: {
+        dfe: 'NFe' as const,
+        nt_number: '2025.002',
+        nt_version: '1.30',
+        published_date: '2025-10-15',
+        pdf_sha256: 'a'.repeat(64),
+      },
+      base_commit_sha: '1'.repeat(40),
+      no_structural_gaps: false,
+      items: [],
+      created_at: '2026-12-01T10:00:00.000Z',
+      updated_at: '2026-12-01T10:00:00.000Z',
+    };
+
+    const api = makeMockApi({
+      getByokConfig: vi.fn(async () => ({
+        provider: 'github-copilot' as const,
+        modelId: 'gpt-4.1',
+        operatorName: 'Willy',
+        secretKeyRef: 'ntc:llm:github-copilot' as const,
+        authMode: 'copilot-oauth-device' as const,
+      })),
+      getSecretStatus: vi.fn(async ({ key }) => ({
+        configured: key === 'ntc:llm:github-copilot',
+      })),
+      listCopilotModels: vi.fn(async () => ({
+        models: [
+          {
+            id: 'gpt-4.1',
+            name: 'GPT-4.1',
+            vendor: 'OpenAI',
+            source: 'subscription' as const,
+            limits: {
+              maxContextWindowTokens: 128000,
+              maxPromptTokens: 111616,
+              maxOutputTokens: 16384,
+            },
+          },
+        ],
+        source: 'subscription' as const,
+        warning: null,
+        quota: {
+          plan: 'individual',
+          premiumInteractions: {
+            entitlement: 300,
+            remaining,
+            percentRemaining: Math.round((remaining / 300) * 100),
+            unlimited: false,
+          },
+        },
+      })),
+      listNts: vi.fn(async () => [
+        {
+          id: 'NFe:2025.002:1.30',
+          dfe: 'NFe' as const,
+          ntNumber: '2025.002',
+          ntVersion: '1.30',
+          publishedDate: '2025-10-15',
+          homologDate: null,
+          prodDate: null,
+          pdfUrl: 'https://dfe-portal.svrs.rs.gov.br/Nfe/NT.pdf',
+          xsdUrl: 'https://dfe-portal.svrs.rs.gov.br/Nfe/XSD.zip',
+          pdfSha256: 'a'.repeat(64),
+          sourceStatus: 'DOWNLOADED' as const,
+          fetchedAt: '2026-12-01T10:00:00.000Z',
+        },
+      ]),
+      checkCompliance: vi.fn(async () => {
+        remaining -= 1;
+        return { run: baseRun, nc: baseNc, xsdDir: '/tmp/xsd' };
+      }),
+      getNc: vi.fn(async () => ({ run: baseRun, nc: baseNc, markdown: '# NC-QUOTA-1', xsdDir: '/tmp/xsd' })),
+      saveNc: vi.fn(async () => ({ run: baseRun, nc: baseNc, markdown: '# NC-QUOTA-1', xsdDir: '/tmp/xsd' })),
+      applyNc: vi.fn(async () => {
+        remaining -= 1;
+        return {
+          run: { ...baseRun, status: 'PR_OPENED' as const },
+          patchFilePath: null,
+          prUrl: 'https://gitea.local/pr/1',
+          mavenResult: null,
+        };
+      }),
+    });
+
+    render(<App api={api} />);
+    expect(await screen.findByText('111,6k tok · 240/300')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^NFe\b/i }));
+    await user.click(await screen.findByRole('button', { name: /Verificar conformidade/i }));
+    expect(await screen.findByText('111,6k tok · 239/300')).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: /Aplicar NC ao parser/i }));
+    expect(await screen.findByText('111,6k tok · 238/300')).toBeInTheDocument();
+  });
 });

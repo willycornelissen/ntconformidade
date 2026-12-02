@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -36,6 +37,8 @@ import {
   ListRunsRequestSchema,
   ListRunsResponseSchema,
   NcLoadedViewSchema,
+  OpenParserRequestSchema,
+  OpenParserResponseSchema,
   OpenPrRequestSchema,
   PendingApprovalGateSchema,
   PollCopilotAuthRequestSchema,
@@ -51,10 +54,14 @@ import {
   SyncSvrsResponseSchema,
   TestCopilotRequestSchema,
   TestGiteaRequestSchema,
+  ViewNtRequestSchema,
+  ViewNtResponseSchema,
   WorktreeManager,
   XsdOracleBridge,
   detectJavaNeedsRelease8Flag,
+  downloadNtArtifacts,
   extractNtPdf,
+  hasPdfMagicHeader,
   importManualNt,
   listAvailableCopilotModels,
   llmSecretKey,
@@ -116,6 +123,7 @@ export interface DesktopIpcControllerDeps {
   readonly allowedRepoRoots?: readonly string[];
   readonly fetchFn?: typeof fetch;
   readonly emitProgress: (event: RunProgressEvent) => void;
+  readonly openExternalUrl?: (url: string, title?: string) => Promise<void> | void;
   readonly orchestrator?: OrchestratorLike;
 }
 
@@ -311,18 +319,31 @@ async function resolveManualOfflineArtifacts(
   return { pdf, pdfPath, xsdDir };
 }
 
-async function resolveCachedXsdDirForNt(
+function toGiteaWebRepoUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error(`URL Gitea HTTPS inválida para abertura: ${rawUrl}`);
+  }
+  const cleanPath = parsed.pathname.replace(/\.git$/i, '').replace(/\/+$/, '');
+  parsed.pathname = cleanPath || '/';
+  parsed.search = '';
+  parsed.hash = '';
+  return parsed.toString();
+}
+
+async function resolveCachedNtArtifact(
   dataDir: string,
   dfe: ComplianceRun['dfe'],
   ntNumber: string,
   ntVersion: string,
+  artifactName: 'xsd' | 'nt.pdf',
 ): Promise<string | undefined> {
   const safeKey = `${ntNumber}_${ntVersion}`.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.\.+/g, '_');
   const svrsDfeRoot = path.join(dataDir, 'cache', 'svrs', dfe);
   if (!existsSync(svrsDfeRoot)) {
     return undefined;
   }
-  const candidates = [path.join('manual', safeKey, 'xsd'), path.join(safeKey, 'xsd')];
+  const candidates = [path.join('manual', safeKey, artifactName), path.join(safeKey, artifactName)];
   for (const relCandidate of candidates) {
     try {
       const resolved = await resolveContainedNoSymlinkPath(svrsDfeRoot, relCandidate);
@@ -334,6 +355,15 @@ async function resolveCachedXsdDirForNt(
     }
   }
   return undefined;
+}
+
+async function resolveCachedXsdDirForNt(
+  dataDir: string,
+  dfe: ComplianceRun['dfe'],
+  ntNumber: string,
+  ntVersion: string,
+): Promise<string | undefined> {
+  return resolveCachedNtArtifact(dataDir, dfe, ntNumber, ntVersion, 'xsd');
 }
 
 function createGateHooks(
@@ -441,6 +471,66 @@ export function createDesktopIpcController(deps: DesktopIpcControllerDeps): {
     [IPC_CHANNELS.LIST_NTS]: async (raw) => {
       const req = ListNtsRequestSchema.parse(raw);
       return ListNtsResponseSchema.parse(deps.db.listNtCatalogByDfe(req?.dfe));
+    },
+    [IPC_CHANNELS.VIEW_NT]: async (raw) => {
+      const { ntId } = ViewNtRequestSchema.parse(raw);
+      const entry = deps.db.getNtCatalogEntry(ntId);
+      if (!entry) {
+        throw new Error(`Nota Técnica '${ntId}' não encontrada no catálogo`);
+      }
+      let pdfPath = await resolveCachedNtArtifact(
+        deps.dataDir,
+        entry.dfe,
+        entry.ntNumber,
+        entry.ntVersion,
+        'nt.pdf',
+      );
+      if (!pdfPath) {
+        if (!entry.pdfUrl) {
+          throw new Error(
+            `PDF não disponível para a NT ${entry.ntNumber} v${entry.ntVersion}. Importe o PDF manualmente para visualizá-la.`,
+          );
+        }
+        const downloaded = await downloadNtArtifacts(entry, path.join(deps.dataDir, 'cache'), {
+          fetchFn: deps.fetchFn,
+        });
+        pdfPath = downloaded.pdfPath ?? undefined;
+      }
+      if (!pdfPath) {
+        throw new Error(
+          `Não foi possível localizar ou baixar o PDF da NT ${entry.ntNumber} v${entry.ntVersion}.`,
+        );
+      }
+      const MAX_VIEW_PDF_BYTES = 50 * 1024 * 1024;
+      const pdfStat = await stat(pdfPath);
+      if (pdfStat.size > MAX_VIEW_PDF_BYTES) {
+        throw new Error(
+          `PDF da NT excede o limite de visualização (${Math.round(MAX_VIEW_PDF_BYTES / (1024 * 1024))} MB).`,
+        );
+      }
+      const pdfBytes = await readFile(pdfPath);
+      if (!hasPdfMagicHeader(pdfBytes)) {
+        throw new Error('Arquivo em cache não possui assinatura PDF válida (%PDF-).');
+      }
+      return ViewNtResponseSchema.parse({
+        ntId,
+        pdfPath,
+        pdfBase64: pdfBytes.toString('base64'),
+      });
+    },
+    [IPC_CHANNELS.OPEN_PARSER]: async (raw) => {
+      const { dfe } = OpenParserRequestSchema.parse(raw);
+      const repo = deps.db.getDfeRepo(dfe);
+      if (!repo) {
+        throw new Error(`Repositório Gitea não configurado para '${dfe}'`);
+      }
+      const url = toGiteaWebRepoUrl(repo.giteaUrl);
+      let opened = false;
+      if (deps.openExternalUrl) {
+        await deps.openExternalUrl(url, `Parser ${dfe} — ${repo.repoSlug}`);
+        opened = true;
+      }
+      return OpenParserResponseSchema.parse({ dfe, url, opened });
     },
     [IPC_CHANNELS.IMPORT_MANUAL_NT]: async (raw) => {
       const req = ImportManualNtInputSchema.parse(raw);

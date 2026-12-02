@@ -36,6 +36,8 @@ import {
 export const IPC_CHANNELS = Object.freeze({
   SYNC_SVRS: 'ntc:sync-svrs',
   LIST_NTS: 'ntc:list-nts',
+  VIEW_NT: 'ntc:view-nt',
+  OPEN_PARSER: 'ntc:open-parser',
   IMPORT_MANUAL_NT: 'ntc:import-manual-nt',
   LIST_REPOS: 'ntc:list-repos',
   SAVE_REPO: 'ntc:save-repo',
@@ -98,6 +100,28 @@ export const ListNtsRequestSchema = z
     dfe: DfeCodeSchema.optional(),
   })
   .optional();
+
+export const ViewNtRequestSchema = z.object({
+  ntId: z.string().min(1),
+});
+
+export const ViewNtResponseSchema = z.object({
+  ntId: z.string().min(1),
+  pdfPath: z.string().min(1),
+  pdfBase64: z.string().min(1),
+});
+export type ViewNtResponse = z.infer<typeof ViewNtResponseSchema>;
+
+export const OpenParserRequestSchema = z.object({
+  dfe: DfeCodeSchema,
+});
+
+export const OpenParserResponseSchema = z.object({
+  dfe: DfeCodeSchema,
+  url: HttpsUrlSchema,
+  opened: z.boolean(),
+});
+export type OpenParserResponse = z.infer<typeof OpenParserResponseSchema>;
 
 export const ListReposRequestSchema = z.undefined();
 
@@ -299,6 +323,8 @@ export const ImportManualNtInputSchema = ManualNtImportRequestSchema;
 export interface NtcInvokeResponseMap {
   readonly [IPC_CHANNELS.SYNC_SVRS]: readonly SvrsDfeSyncResult[];
   readonly [IPC_CHANNELS.LIST_NTS]: readonly NtCatalogEntry[];
+  readonly [IPC_CHANNELS.VIEW_NT]: ViewNtResponse;
+  readonly [IPC_CHANNELS.OPEN_PARSER]: OpenParserResponse;
   readonly [IPC_CHANNELS.IMPORT_MANUAL_NT]: { readonly entry: NtCatalogEntry; readonly xsdDir: string };
   readonly [IPC_CHANNELS.LIST_REPOS]: readonly DfeRepoEntry[];
   readonly [IPC_CHANNELS.SAVE_REPO]: DfeRepoEntry;
@@ -330,6 +356,8 @@ export interface NtcInvokeResponseMap {
 export interface NtcDesktopApi {
   syncSvrs(request?: { readonly dfes?: readonly DfeCode[] }): Promise<readonly SvrsDfeSyncResult[]>;
   listNts(request?: { readonly dfe?: DfeCode }): Promise<readonly NtCatalogEntry[]>;
+  viewNt(request: { readonly ntId: string }): Promise<ViewNtResponse>;
+  openParser(request: { readonly dfe: DfeCode }): Promise<OpenParserResponse>;
   importManualNt(
     request: ManualNtImportRequest,
   ): Promise<{ readonly entry: NtCatalogEntry; readonly xsdDir: string }>;
