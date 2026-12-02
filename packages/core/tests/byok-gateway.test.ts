@@ -1093,4 +1093,168 @@ describe('BYOK LLM Gateway & Provider Adapters', () => {
       },
     });
   });
+
+  it('LG-15: automatically compacts oversized NT PDF + findings + Java context to stay within Copilot prompt budget', async () => {
+    const capturedBodies: string[] = [];
+    const fetchFn: FetchFn = async (_url, init) => {
+      capturedBodies.push(String(init.body));
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(SAMPLE_NC) } }],
+          usage: { prompt_tokens: 45_000, completion_tokens: 400, total_tokens: 45_400 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const oversizedSegments: ExtractedNtPdf['segments'][number][] = [
+      {
+        id: 'seg-intro',
+        title: '1. Introdução e Objetivo',
+        xmlGroupHint: null,
+        pageStart: 1,
+        pageEnd: 2,
+        citedText: 'Resumo inicial da NT 2025.002 v1.53.',
+        estimatedTokens: 20,
+      },
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        id: `seg-bulk-${idx}`,
+        title: `Seção Histórica ${idx}`,
+        xmlGroupHint: `GrupoHistorico${idx}`,
+        pageStart: idx + 3,
+        pageEnd: idx + 4,
+        citedText: `${`Conteudo normativo extenso da secao ${idx}.\n`.repeat(800)}`,
+        estimatedTokens: 10_000,
+      })),
+      {
+        id: 'seg-target',
+        title: 'Grupo ICMSTot - Reforma Tributária',
+        xmlGroupHint: 'ICMSTot',
+        pageStart: 90,
+        pageEnd: 92,
+        citedText: '[p. 90] Inclusão obrigatória da tag vIBSCBS em Nfe ICMSTot.',
+        estimatedTokens: 30,
+      },
+    ];
+
+    const oversizedJavaFiles = Array.from({ length: 12 }, (_, idx) => ({
+      filePath: `src/main/java/br/gov/mg/fazenda/nfeparser/nfe/Arquivo${idx}.java`,
+      content: `${`public class Arquivo${idx} { private String field${idx}; }\n`.repeat(220)}`,
+    }));
+
+    const gateway = new ByokLlmGateway({
+      secretStore: makeSecretStore({ 'ntc:llm:github-copilot': 'ghp_abc123' }),
+      adapters: [new GithubCopilotAdapter({ fetchFn })],
+    });
+
+    const result = await gateway.analyzeCompliance({
+      config: {
+        provider: 'github-copilot',
+        modelId: 'gpt-4.1',
+        operatorName: 'Op',
+        secretKeyRef: 'ntc:llm:github-copilot',
+        authMode: 'github-models-pat',
+      },
+      repo: BASE_REPO,
+      nt: BASE_NT,
+      baseCommitSha: '1'.repeat(40),
+      pdf: {
+        pdfSha256: 'a'.repeat(64),
+        totalPages: 95,
+        segments: oversizedSegments,
+        warnings: [
+          { code: 'LARGE_PDF_PAGE_COUNT', message: 'PDF extenso com 95 páginas' },
+          { code: 'HIGH_TOKEN_ESTIMATE', message: 'Estimativa alta de tokens' },
+        ],
+        cached: false,
+      },
+      diffFindings: [
+        {
+          kind: 'MISSING_TAG',
+          tagPath: 'NFEPROC.NFE.INFNFE.TOTAL.ICMSTOT.VIBSCBS',
+          expectedXsdType: 'TDec_1302',
+          actualJavaDetail: null,
+          message: 'Campo vIBSCBS ausente em ICMSTot',
+        },
+      ],
+      javaContextFiles: oversizedJavaFiles,
+    });
+
+    expect(result.nc.nc_id).toBe(SAMPLE_NC.nc_id);
+    expect(capturedBodies).toHaveLength(1);
+    const parsedRequest = JSON.parse(capturedBodies[0]!) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const combinedPrompt = parsedRequest.messages.map((m) => m.content).join('\n');
+    expect(combinedPrompt.length).toBeLessThanOrEqual(96_000 * 3 + 500);
+    expect(combinedPrompt).toContain('Inclusão obrigatória da tag vIBSCBS em Nfe ICMSTot.');
+  });
+
+  it('LG-16: retries once with tighter compaction when remote provider returns HTTP 400 model_max_prompt_tokens_exceeded', async () => {
+    const requestLengths: number[] = [];
+    const fetchFn: FetchFn = async (_url, init) => {
+      const bodyStr = String(init.body);
+      requestLengths.push(bodyStr.length);
+      if (requestLengths.length === 1) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              message: 'prompt token count of 198341 exceeds the limit of 128000',
+              code: 'model_max_prompt_tokens_exceeded',
+            },
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(SAMPLE_NC) } }],
+          usage: { prompt_tokens: 72_000, completion_tokens: 450, total_tokens: 72_450 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    };
+
+    const gateway = new ByokLlmGateway({
+      secretStore: makeSecretStore({ 'ntc:llm:github-copilot': 'ghp_abc123' }),
+      adapters: [new GithubCopilotAdapter({ fetchFn })],
+    });
+
+    const result = await gateway.analyzeCompliance({
+      config: {
+        provider: 'github-copilot',
+        modelId: 'claude-sonnet-4',
+        operatorName: 'Op',
+        secretKeyRef: 'ntc:llm:github-copilot',
+        authMode: 'github-models-pat',
+      },
+      repo: BASE_REPO,
+      nt: BASE_NT,
+      baseCommitSha: '1'.repeat(40),
+      pdf: {
+        pdfSha256: 'a'.repeat(64),
+        totalPages: 40,
+        segments: Array.from({ length: 8 }, (_, idx) => ({
+          id: `seg-${idx}`,
+          title: `Grupo ${idx}`,
+          xmlGroupHint: idx === 0 ? 'ICMSTot' : `Grupo${idx}`,
+          pageStart: idx + 1,
+          pageEnd: idx + 2,
+          citedText: `${`Regra de schema extensa ${idx}.\n`.repeat(1_200)}`,
+          estimatedTokens: 15_000,
+        })),
+        warnings: [{ code: 'HIGH_TOKEN_ESTIMATE', message: 'Estimativa alta de tokens' }],
+        cached: false,
+      },
+      diffFindings: [],
+      javaContextFiles: Array.from({ length: 6 }, (_, idx) => ({
+        filePath: `src/main/java/br/gov/mg/fazenda/nfeparser/nfe/Item${idx}.java`,
+        content: `${`// Java source ${idx}\n`.repeat(1_200)}`,
+      })),
+    });
+
+    expect(result.nc.nc_id).toBe(SAMPLE_NC.nc_id);
+    expect(requestLengths).toHaveLength(2);
+    expect(requestLengths[1]!).toBeLessThan(requestLengths[0]!);
+  });
 });

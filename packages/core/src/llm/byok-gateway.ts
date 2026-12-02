@@ -24,6 +24,7 @@ import {
 import { GeminiAdapter } from './adapters/gemini.js';
 import { GithubCopilotAdapter } from './adapters/github-copilot.js';
 import { OpenAiCompatibleAdapter } from './adapters/openai-compatible.js';
+import { HttpStatusError } from './http-client.js';
 import {
   buildComplianceAnalysisPrompt,
   buildPatchGenerationPrompt,
@@ -62,6 +63,10 @@ export interface ByokLlmGatewayOptions {
   readonly fetchFn?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
+const MIN_COMPACTION_TOKEN_BUDGET = 2_000;
+const DEFAULT_COPILOT_STRICT_PROMPT_BUDGET = 96_000;
+const DEFAULT_COPILOT_PROMPT_BUDGET = 112_000;
+
 function resolveEffectiveTokenCeiling(config: ByokConfig): number | undefined {
   const limits: number[] = [];
   if (config.maxTokensPerStage !== undefined) {
@@ -71,6 +76,64 @@ function resolveEffectiveTokenCeiling(config: ByokConfig): number | undefined {
     limits.push(config.contextWindowLimit);
   }
   return limits.length > 0 ? Math.min(...limits) : undefined;
+}
+
+function resolveDefaultCopilotPromptBudget(modelId: string): number {
+  const normalized = modelId.trim().toLowerCase();
+  if (normalized.startsWith('gpt-4.1') || normalized.startsWith('gpt-4o')) {
+    return DEFAULT_COPILOT_STRICT_PROMPT_BUDGET;
+  }
+  return DEFAULT_COPILOT_PROMPT_BUDGET;
+}
+
+function resolvePromptCompactionBudget(config: ByokConfig): number | undefined {
+  const ceiling = resolveEffectiveTokenCeiling(config);
+  if (ceiling !== undefined && ceiling < MIN_COMPACTION_TOKEN_BUDGET) {
+    return undefined;
+  }
+  if (config.provider === 'github-copilot') {
+    const defaultBudget = resolveDefaultCopilotPromptBudget(config.modelId);
+    return ceiling !== undefined ? Math.min(ceiling, defaultBudget) : defaultBudget;
+  }
+  return ceiling;
+}
+
+function parsePromptOverflowRetryBudget(error: unknown, previousTokens: number): number | null {
+  if (!(error instanceof HttpStatusError) || (error.status !== 400 && error.status !== 413)) {
+    return null;
+  }
+  if (
+    !/model_max_prompt_tokens_exceeded|context_length_exceeded|prompt token count.*exceeds the limit|maximum context length/i.test(
+      error.message,
+    )
+  ) {
+    return null;
+  }
+  if (previousTokens <= MIN_COMPACTION_TOKEN_BUDGET) {
+    return null;
+  }
+
+  const reportedMatch = /prompt token count of (\d+)/i.exec(error.message);
+  const limitMatch = /exceeds the limit of (\d+)|maximum context length is (\d+)/i.exec(
+    error.message,
+  );
+  const reportedTokens = reportedMatch?.[1] ? Number(reportedMatch[1]) : undefined;
+  const serverLimitRaw = limitMatch?.[1] ?? limitMatch?.[2];
+  const serverLimit = serverLimitRaw ? Number(serverLimitRaw) : undefined;
+
+  let nextBudget = Math.floor(previousTokens * 0.6);
+  if (serverLimit && Number.isFinite(serverLimit) && serverLimit > 0) {
+    const cappedServerBudget = Math.floor(serverLimit * 0.72);
+    if (reportedTokens && Number.isFinite(reportedTokens) && reportedTokens > serverLimit) {
+      const proportionalBudget = Math.floor(previousTokens * (serverLimit / reportedTokens) * 0.85);
+      nextBudget = Math.min(cappedServerBudget, proportionalBudget);
+    } else {
+      nextBudget = Math.min(nextBudget, cappedServerBudget);
+    }
+  }
+
+  const bounded = Math.max(MIN_COMPACTION_TOKEN_BUDGET, Math.min(previousTokens - 1, nextBudget));
+  return bounded < previousTokens ? bounded : null;
 }
 
 const VALID_TARGET_PACKAGES = new Set(['mapper', 'domain', 'table', 'xml-parser', 'none']);
@@ -325,12 +388,10 @@ export class ByokLlmGateway implements LlmGatewayPort {
   async analyzeCompliance(
     input: LlmComplianceAnalysisInput,
   ): Promise<{ readonly nc: NcDocument; readonly usage: TokenUsage }> {
-    const { systemPrompt, userPrompt } = buildComplianceAnalysisPrompt(input);
     const { rawJson, usage } = await this.invokeStage({
       config: input.config,
       javaContextFiles: input.javaContextFiles,
-      systemPrompt,
-      userPrompt,
+      buildPrompt: (budget) => buildComplianceAnalysisPrompt(input, budget),
       stage: 'compliance-analysis',
     });
 
@@ -341,12 +402,10 @@ export class ByokLlmGateway implements LlmGatewayPort {
   async generatePatch(
     input: LlmPatchRequest,
   ): Promise<{ readonly payload: PatchPayload; readonly usage: TokenUsage }> {
-    const { systemPrompt, userPrompt } = buildPatchGenerationPrompt(input);
     const { rawJson, usage } = await this.invokeStage({
       config: input.config,
       javaContextFiles: input.javaContextFiles,
-      systemPrompt,
-      userPrompt,
+      buildPrompt: (budget) => buildPatchGenerationPrompt(input, budget),
       stage: 'patch-generation',
     });
 
@@ -359,12 +418,10 @@ export class ByokLlmGateway implements LlmGatewayPort {
   async repairPatch(
     input: LlmPatchRequest,
   ): Promise<{ readonly payload: PatchPayload; readonly usage: TokenUsage }> {
-    const { systemPrompt, userPrompt } = buildPatchRepairPrompt(input);
     const { rawJson, usage } = await this.invokeStage({
       config: input.config,
       javaContextFiles: input.javaContextFiles,
-      systemPrompt,
-      userPrompt,
+      buildPrompt: (budget) => buildPatchRepairPrompt(input, budget),
       stage: 'patch-repair',
     });
 
@@ -377,20 +434,14 @@ export class ByokLlmGateway implements LlmGatewayPort {
   private async invokeStage(params: {
     readonly config: ByokConfig;
     readonly javaContextFiles: ReadonlyArray<{ readonly filePath: string; readonly content: string }>;
-    readonly systemPrompt: string;
-    readonly userPrompt: string;
+    readonly buildPrompt: (maxPromptTokens?: number) => {
+      readonly systemPrompt: string;
+      readonly userPrompt: string;
+    };
     readonly stage: string;
   }): Promise<{ readonly rawJson: unknown; readonly usage: TokenUsage }> {
     const validatedConfig = ByokConfigSchema.parse(params.config);
     assertNoDlpViolations(params.javaContextFiles);
-
-    const sanitizedSystem = sanitizeForExternalLlm(params.systemPrompt);
-    const sanitizedUser = sanitizeForExternalLlm(params.userPrompt);
-    const ceiling = resolveEffectiveTokenCeiling(validatedConfig);
-    const estimatedTokens = estimatePromptTokens(sanitizedSystem, sanitizedUser);
-    if (ceiling !== undefined && estimatedTokens > ceiling) {
-      throw new ByokTokenLimitError(estimatedTokens, ceiling);
-    }
 
     const secret = await this.secretStore.getSecret(validatedConfig.secretKeyRef);
     if (!secret || secret.trim().length === 0) {
@@ -402,26 +453,53 @@ export class ByokLlmGateway implements LlmGatewayPort {
       throw new Error(`Adapter LLM não registrado para provider '${validatedConfig.provider}'`);
     }
 
-    const response = await adapter.completeStructured(
-      {
-        config: validatedConfig,
-        systemPrompt: sanitizedSystem,
-        userPrompt: sanitizedUser,
-        ...(validatedConfig.maxTokensPerStage !== undefined
-          ? { maxOutputTokens: validatedConfig.maxTokensPerStage }
-          : {}),
-      },
-      secret,
-    );
+    const ceiling = resolveEffectiveTokenCeiling(validatedConfig);
+    let activeBudget = resolvePromptCompactionBudget(validatedConfig);
 
-    const rawJson = extractJsonFromLlmText(response.rawText);
-    const stageUsage = TokenUsageSchema.parse({
-      promptTokens: response.usage.promptTokens,
-      completionTokens: response.usage.completionTokens,
-      totalTokens: response.usage.totalTokens,
-      stage: params.stage,
-    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { systemPrompt, userPrompt } = params.buildPrompt(activeBudget);
+      const sanitizedSystem = sanitizeForExternalLlm(systemPrompt);
+      const sanitizedUser = sanitizeForExternalLlm(userPrompt);
+      const estimatedTokens = estimatePromptTokens(sanitizedSystem, sanitizedUser);
 
-    return { rawJson, usage: stageUsage };
+      if (ceiling !== undefined && estimatedTokens > ceiling) {
+        throw new ByokTokenLimitError(estimatedTokens, ceiling);
+      }
+
+      try {
+        const response = await adapter.completeStructured(
+          {
+            config: validatedConfig,
+            systemPrompt: sanitizedSystem,
+            userPrompt: sanitizedUser,
+            ...(validatedConfig.maxTokensPerStage !== undefined
+              ? { maxOutputTokens: validatedConfig.maxTokensPerStage }
+              : {}),
+          },
+          secret,
+        );
+
+        const rawJson = extractJsonFromLlmText(response.rawText);
+        const stageUsage = TokenUsageSchema.parse({
+          promptTokens: response.usage.promptTokens,
+          completionTokens: response.usage.completionTokens,
+          totalTokens: response.usage.totalTokens,
+          stage: params.stage,
+        });
+
+        return { rawJson, usage: stageUsage };
+      } catch (error) {
+        if (attempt === 0) {
+          const retryBudget = parsePromptOverflowRetryBudget(error, estimatedTokens);
+          if (retryBudget !== null) {
+            activeBudget = retryBudget;
+            continue;
+          }
+        }
+        throw error;
+      }
+    }
+
+    throw new Error(`Falha inesperada ao executar estágio LLM '${params.stage}'.`);
   }
 }
